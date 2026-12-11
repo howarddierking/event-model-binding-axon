@@ -1,0 +1,6 @@
+# the built binary, at the repo root only (cmd/emb is source)
+/emb
+/bin/
+
+# editor swap files
+*.swp
