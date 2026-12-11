@@ -72,6 +72,20 @@ var commandHandling = CommandHandlingModule
 return configurer.registerEntity(entity).registerCommandHandlingModule(commandHandling);
 ```
 
+## A read slice
+
+| File | Kind |
+|---|---|
+| `FolioRow.java` | generated |
+| the repository port, taking and returning `FolioRow` | written |
+| the projection: `@EventHandler` methods writing `FolioRow`s through the port | written |
+| the query and its handler, when the View answers one | written |
+
+The row is the model's shape, so it carries no behaviour. Constants such as a status vocabulary
+go in a class of their own (`FolioStatus`), and a rule about a row goes with the code that
+applies it. `emb check` fails when no written code uses a generated row, since that means a
+View kept a row type of its own.
+
 ## Checks beyond presence
 
 A generated command or external event checks only that each field is present. A rule about a

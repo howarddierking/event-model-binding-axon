@@ -125,6 +125,7 @@ It also derives each slice's pattern (Command, View, Automation or Translation) 
 | A Command slice decides | there is no `<Command>CommandHandler`, or it doesn't use `<Command>Boundary` |
 | An Automation or Translation acts | nothing in the slice's package issues its command (`new <Command>(`) |
 | A View folds every event the model feeds it | an `event --> readModel` edge has no `@EventHandler` taking that event |
+| A View uses the model's row | no written code uses a read model's generated row (`<Label>Row`, or `<Label>` for a single value) |
 | Every refusal is implemented | a model `error <code>` has no class extending `DomainRuleViolatedException` with that code, and no edge source raises it |
 | Every model test is transcribed | a model test has no `@Test` method named for its title (`TestMethod`), and no `@DisplayName` with its exact title |
 

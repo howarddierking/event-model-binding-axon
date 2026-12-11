@@ -55,6 +55,7 @@ func Check(m *model.Model, opt Options) diag.List {
 	c.generatedIsCurrent()
 	c.noShadowing()
 	c.slices()
+	c.rowsUsed()
 	c.refusals()
 	c.strayPackages()
 	return d
@@ -152,6 +153,25 @@ func (c *checker) slices() {
 
 		if s.Spec != nil {
 			c.testsOf(s)
+		}
+	}
+}
+
+// rowsUsed: written code uses every generated read-model row. A View that keeps its own row type
+// instead has a hand-made copy of the model's shape under another name, which drifts from the
+// model without anything noticing. The edge counts, since an adapter may be the only user of a
+// single-value read model.
+func (c *checker) rowsUsed() {
+	written := append(append([]source{}, c.written...), c.edge...)
+	for i := range c.m.Elements {
+		e := &c.m.Elements[i]
+		if e.Kind != model.KindReadModel {
+			continue
+		}
+		row := gen.RowName(e)
+		if !anyMatch(written, regexp.MustCompile(`\b`+row+`\b`)) {
+			c.d.Errorf(c.m.Source, e.Line, "no written code uses %s, the row the model declares for %s: the View should read and write it rather than a type of its own",
+				row, e.Label)
 		}
 	}
 }

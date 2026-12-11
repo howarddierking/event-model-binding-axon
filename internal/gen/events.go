@@ -112,7 +112,7 @@ func (g *generator) externalEvent(e *model.Element) {
 // writes it. A read model with a * key is a table of rows, so its record is <Label>Row; one
 // without is a single value, so its record is just <Label>.
 func (g *generator) readModel(e *model.Element) {
-	name := pascal(e.Label)
+	name := RowName(e)
 	var keys []string
 	for _, fld := range e.Fields {
 		if fld.Tag {
@@ -122,7 +122,6 @@ func (g *generator) readModel(e *model.Element) {
 	f := newFile(g.pkg(g.owner[e.ID]))
 	f.line("/**")
 	if len(keys) > 0 {
-		name += "Row"
 		f.line(" * One row of %s, keyed by %s.", e.Label, strings.Join(keys, " and "))
 	} else {
 		f.line(" * %s: a single value, not a table.", e.Label)
@@ -130,6 +129,17 @@ func (g *generator) readModel(e *model.Element) {
 	f.line(" */")
 	g.record(f, "public record "+name, e.Fields, guardNone)
 	g.emit(f, name)
+}
+
+// RowName is the record a read model's rows are generated as: <Label>Row when the read model has
+// a * key, so it is a table of rows, and <Label> when it is a single value.
+func RowName(e *model.Element) string {
+	for _, fld := range e.Fields {
+		if fld.Tag {
+			return pascal(e.Label) + "Row"
+		}
+	}
+	return pascal(e.Label)
 }
 
 func codeList(ids []string) string {

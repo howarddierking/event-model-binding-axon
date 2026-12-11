@@ -88,7 +88,7 @@ public class GuestAlreadyRegistered extends DomainRuleViolatedException {
 class GuestListProjection {
     static final ModelSlice SLICE = ModelSlice.handling("list_guests", "List Guests");
     @EventHandler
-    void on(Registered event) { }
+    void on(Registered event) { repository.save(new GuestListRow(event.email())); }
 }`,
 		"main/com/app/welcome/Welcomer.java": `package com.app.welcome;
 public final class Welcomer {
@@ -212,6 +212,9 @@ class Extra extends DomainRuleViolatedException { Extra() { super("made-up-rule"
 		{"a written copy of a generated class", func(s map[string]string) {
 			s["main/com/app/register/Register.java"] = "package com.app.register;\npublic record Register(String email) { }"
 		}, "error: com.app.register.Register is generated from the model; delete this copy"},
+		{"a View keeps its own row type", func(s map[string]string) {
+			s["main/com/app/listguests/GuestListProjection.java"] = strings.Replace(s["main/com/app/listguests/GuestListProjection.java"], "GuestListRow", "Guest", 1)
+		}, "error: no written code uses GuestListRow, the row the model declares for Guest List"},
 		{"a package no slice owns", func(s map[string]string) {
 			s["main/com/app/oldslice/Old.java"] = "package com.app.oldslice;\nclass Old { }"
 		}, "warning: package com.app.oldslice belongs to no slice in the model"},
