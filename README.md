@@ -34,21 +34,26 @@ with its own code, so the DSL stays the single contract between a model and its 
 Each turn of the loop takes the application from the model as it was last built to the model as
 it is now:
 
-1. **Parse.** `emb parse` reads the model and its specs, checks them, and writes the model as
-   JSON.
-2. **Diff.** `emb diff` compares that with the snapshot from the last turn. It lists the slices to
-   regenerate and why, and says what each change to a domain event means for events already
-   stored.
+1. **Parse.** Every command reads the model and its specs and checks them first. `emb parse`
+   does only that, and prints the model as JSON.
+2. **Diff.** `emb diff` compares the model with the snapshot of the last good build. It lists the
+   slices to work on and why, and says what each change to a domain event means for events
+   already stored.
 3. **Generate shapes.** `emb generate` writes the Java the model fixes completely into a source
    root it owns, and replaces it on every turn. See
    [docs/generated-and-written.md](docs/generated-and-written.md) for what is generated and what
    is written by hand.
-4. **Write behaviour.** A skill implements each affected slice: its decision, projection,
-   routes and screens. *(Not built yet.)*
+4. **Write behaviour.** The `build-from-model` skill implements each affected slice: its
+   decision, refusals, projection, queries, adapters, routes, screens and tests.
 5. **Check.** `emb check` confirms the code still matches the model: the generated code is
    current, every slice has its written parts, every refusal is implemented and every model test
    has a Java test. Then the application's own tests run.
-6. **Snapshot.** The new model JSON becomes the snapshot for the next turn.
+6. **Snapshot.** `emb snapshot` records the model in `.emb/model.json`, but only while
+   `emb check` passes. Run it after the build passes, and commit it with the code it matches.
+
+The skill runs the whole turn: `/build-from-model` after changing the model, or
+`/build-from-model <slice-id>` for one slice. Install this repository as a Claude Code plugin
+to get it, the same way as mermaid-event-model's authoring skills.
 
 ## emb
 
@@ -56,16 +61,20 @@ it is now:
 go build -o emb ./cmd/emb
 
 ./emb parse path/to/model.md > model.json        # check the model; print it as JSON
-./emb diff model.json path/to/model.md           # what changed since model.json
-./emb diff --json model.json path/to/model.md    # the same, for a skill to read
+./emb diff                                       # what changed since the last good build
+./emb diff --json                                # the same, for a skill to read
+./emb diff model.json path/to/model.md           # what changed between any two models
 ./emb generate                                   # write the generated Java, per emb.yaml
 ./emb check                                      # does the code still match the model?
+./emb snapshot                                   # after a good build: record the model
 ```
 
-`emb generate` reads `emb.yaml` at the application's root:
+`emb generate`, `check`, `snapshot` and `diff` without files read `emb.yaml` at the
+application's root:
 
 ```yaml
 model: model.md                     # relative to emb.yaml
+snapshot: .emb/model.json           # optional; this is the default
 java:
   package: com.hotel.core           # the domain's base package; slices go in sub-packages
   generatedSources: modules/hotel-core/src/generated/java   # emb owns this directory
@@ -150,6 +159,9 @@ internal/diff/      model comparison and stored-event evolution
 internal/gen/       the Java the model fixes: events, tags, commands, boundaries, rows, ports
 internal/conform/   emb check: the code against the model
 internal/config/    emb.yaml
+internal/snapshot/  the model as of the last good build
+skills/             build-from-model, the skill that runs the loop
+.claude-plugin/     the plugin manifest
 internal/model/     the model as JSON: the contract between emb and everything after it
 testdata/hotel/     the hotel model, the binding's reference model
 ```

@@ -24,6 +24,7 @@ import (
 	"github.com/howarddierking/event-model-binding-axon/internal/diff"
 	"github.com/howarddierking/event-model-binding-axon/internal/gen"
 	"github.com/howarddierking/event-model-binding-axon/internal/model"
+	"github.com/howarddierking/event-model-binding-axon/internal/snapshot"
 )
 
 func main() {
@@ -44,6 +45,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return generateCmd(args[1:], stdout, stderr)
 	case "check":
 		return checkCmd(args[1:], stdout, stderr)
+	case "snapshot":
+		return snapshotCmd(args[1:], stdout, stderr)
 	case "help", "-h", "--help":
 		usage(stdout)
 		return 0
@@ -56,10 +59,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 func usage(w io.Writer) {
 	fmt.Fprint(w, `usage:
   emb parse <model.md>                  check the model and its slice specs; print the model as JSON
-  emb diff [--json] <snapshot.json> <model.md>
-                                        compare the model with a snapshot written by emb parse
+  emb diff [-config emb.yaml] [--json]  compare the model with the snapshot of the last good build
+  emb diff [--json] <base.json> <model.md>
+                                        compare a model with any snapshot written by emb parse
   emb generate [-config emb.yaml]       write the Java the model fixes into java.generatedSources
   emb check [-config emb.yaml] [--json] check that the code still matches the model
+  emb snapshot [-config emb.yaml]       after a good build: record the model, if emb check passes
 `)
 }
 
@@ -82,9 +87,13 @@ func diffCmd(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("diff", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	asJSON := fs.Bool("json", false, "print the result as JSON")
-	if err := fs.Parse(args); err != nil || fs.NArg() != 2 {
+	configPath := fs.String("config", "emb.yaml", "the binding's configuration, when no files are given")
+	if err := fs.Parse(args); err != nil || (fs.NArg() != 0 && fs.NArg() != 2) {
 		usage(stderr)
 		return 2
+	}
+	if fs.NArg() == 0 {
+		return diffSnapshot(*configPath, *asJSON, stdout, stderr)
 	}
 
 	data, err := os.ReadFile(fs.Arg(0))
@@ -115,6 +124,80 @@ func diffCmd(args []string, stdout, stderr io.Writer) int {
 	}
 	result.WriteText(stdout)
 	return 0
+}
+
+// diffSnapshot compares the configured model with the snapshot of the last good build.
+func diffSnapshot(configPath string, asJSON bool, stdout, stderr io.Writer) int {
+	cfg, err := config.Load(configPath)
+	if err != nil {
+		fmt.Fprintf(stderr, "emb: %v\n", err)
+		return 2
+	}
+	base, found, err := snapshot.Read(cfg.SnapshotPath())
+	if err != nil {
+		fmt.Fprintf(stderr, "emb: %v\n", err)
+		return 2
+	}
+	if !found {
+		fmt.Fprintf(stderr, "emb: no snapshot at %s yet, so every slice is new\n", cfg.SnapshotPath())
+	}
+	current, diags := compile.Load(cfg.ModelPath())
+	report(stderr, diags)
+	if current == nil || diags.HasErrors() {
+		return 1
+	}
+	result := diff.Compare(base, current)
+	if asJSON {
+		return writeJSON(stdout, result)
+	}
+	result.WriteText(stdout)
+	return 0
+}
+
+// snapshotCmd records the model as of a good build. It refuses while emb check finds errors: a
+// snapshot says "the code matches this model", and the next diff starts from it.
+func snapshotCmd(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("snapshot", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	configPath := fs.String("config", "emb.yaml", "the binding's configuration")
+	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
+		usage(stderr)
+		return 2
+	}
+	cfg, err := config.Load(*configPath)
+	if err != nil {
+		fmt.Fprintf(stderr, "emb: %v\n", err)
+		return 2
+	}
+	m, diags := conformance(cfg)
+	if m == nil || diags.HasErrors() {
+		report(stderr, diags)
+		fmt.Fprintln(stderr, "emb: the code doesn't match the model yet, so no snapshot was taken")
+		return 1
+	}
+	if err := snapshot.Write(cfg.SnapshotPath(), cfg.Dir(), m); err != nil {
+		fmt.Fprintf(stderr, "emb: %v\n", err)
+		return 1
+	}
+	fmt.Fprintf(stdout, "snapshot of %d slices written to %s\n", len(m.Slices), cfg.SnapshotPath())
+	return 0
+}
+
+// conformance loads the configured model and, if it compiles, checks the code against it. The
+// model is nil when it has errors.
+func conformance(cfg *config.Config) (*model.Model, diag.List) {
+	m, diags := compile.Load(cfg.ModelPath())
+	if m == nil || diags.HasErrors() {
+		return nil, diags
+	}
+	diags.Add(conform.Check(m, conform.Options{
+		Gen:          gen.Options{Package: cfg.Java.Package, Namespace: cfg.Events.Namespace, Source: cfg.Model},
+		GeneratedDir: cfg.GeneratedDir(),
+		SourcesDir:   cfg.SourcesDir(),
+		TestsDir:     cfg.TestSourcesDir(),
+		EdgeDirs:     cfg.EdgeSourcesDirs(),
+	}))
+	return m, diags
 }
 
 func generateCmd(args []string, stdout, stderr io.Writer) int {
@@ -171,21 +254,12 @@ func checkCmd(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "emb: %v\n", err)
 		return 2
 	}
-	m, diags := compile.Load(cfg.ModelPath())
-	if m == nil || diags.HasErrors() {
+	m, diags := conformance(cfg)
+	if m == nil {
 		report(stderr, diags)
 		fmt.Fprintln(stderr, "emb: the model has errors, so the code wasn't checked")
 		return 1
 	}
-
-	findings := conform.Check(m, conform.Options{
-		Gen:          gen.Options{Package: cfg.Java.Package, Namespace: cfg.Events.Namespace, Source: cfg.Model},
-		GeneratedDir: cfg.GeneratedDir(),
-		SourcesDir:   cfg.SourcesDir(),
-		TestsDir:     cfg.TestSourcesDir(),
-		EdgeDirs:     cfg.EdgeSourcesDirs(),
-	})
-	diags.Add(findings)
 	sorted := diags.Sorted()
 	if *asJSON {
 		if sorted == nil {

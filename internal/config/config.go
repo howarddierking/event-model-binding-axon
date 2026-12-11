@@ -24,7 +24,10 @@ import (
 //	  namespace: hotel
 type Config struct {
 	Model string `yaml:"model"`
-	Java  struct {
+	// Snapshot is where emb snapshot keeps the model as of the last good build, for emb diff to
+	// compare against. Optional; .emb/model.json by default. Commit it with the code.
+	Snapshot string `yaml:"snapshot"`
+	Java     struct {
 		// Package is the domain's base package. Slices go in sub-packages named for them.
 		Package string `yaml:"package"`
 		// GeneratedSources is the source root emb owns. Everything emb writes goes here, and
@@ -83,6 +86,17 @@ func Load(path string) (*Config, error) {
 
 // ModelPath is the model file's path.
 func (c *Config) ModelPath() string { return c.resolve(c.Model) }
+
+// SnapshotPath is the snapshot's path.
+func (c *Config) SnapshotPath() string {
+	if c.Snapshot == "" {
+		return c.resolve(filepath.Join(".emb", "model.json"))
+	}
+	return c.resolve(c.Snapshot)
+}
+
+// Dir is the directory emb.yaml is in, which relative paths in it are relative to.
+func (c *Config) Dir() string { return c.dir }
 
 // GeneratedDir is the generated source root's path.
 func (c *Config) GeneratedDir() string { return c.resolve(c.Java.GeneratedSources) }

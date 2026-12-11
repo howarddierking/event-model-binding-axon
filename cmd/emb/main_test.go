@@ -55,3 +55,82 @@ func TestUsageErrors(t *testing.T) {
 		}
 	}
 }
+
+// A one-slice application: a View folding Registered into Guest List.
+const viewModel = "```mermaid\neventModel\n" + `
+	domainEvent Registered {
+		*email: string
+	}
+	readModel guests["Guest List"] {
+		*email: string
+	}
+	slice list_guests["List Guests"]
+		Registered-->guests
+` + "```\n"
+
+const projection = `package com.app.listguests;
+class GuestListProjection {
+    static final ModelSlice SLICE = ModelSlice.handling("list_guests", "List Guests");
+    @EventHandler
+    void on(Registered event) { repository.save(new GuestListRow(event.email())); }
+}`
+
+// newApp writes emb.yaml and the model into a temporary directory, and returns emb.yaml's path.
+func newApp(t *testing.T) (string, string) {
+	t.Helper()
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "model.md"), []byte(viewModel), 0o644)
+	os.WriteFile(filepath.Join(dir, "emb.yaml"), []byte(`model: model.md
+java:
+  package: com.app
+  generatedSources: generated
+  sources: main
+  testSources: test
+events:
+  namespace: app
+`), 0o644)
+	return dir, filepath.Join(dir, "emb.yaml")
+}
+
+func runEmb(t *testing.T, args ...string) (int, string, string) {
+	t.Helper()
+	var out, errs bytes.Buffer
+	code := run(args, &out, &errs)
+	return code, out.String(), errs.String()
+}
+
+func TestSnapshotOnlyAfterTheCodeMatchesTheModel(t *testing.T) {
+	dir, cfg := newApp(t)
+	snap := filepath.Join(dir, ".emb", "model.json")
+
+	// Before any snapshot, every slice is new.
+	code, out, errs := runEmb(t, "diff", "-config", cfg)
+	if code != 0 || !strings.Contains(out, "list_guests") || !strings.Contains(errs, "no snapshot") {
+		t.Fatalf("diff: %d\n%s\n%s", code, out, errs)
+	}
+
+	// Nothing is generated or written yet, so there is nothing to snapshot.
+	if code, _, errs := runEmb(t, "snapshot", "-config", cfg); code != 1 || !strings.Contains(errs, "no snapshot was taken") {
+		t.Fatalf("snapshot of unbuilt code: %d\n%s", code, errs)
+	}
+	if _, err := os.Stat(snap); !os.IsNotExist(err) {
+		t.Fatal("a snapshot was written anyway")
+	}
+
+	// Generate, write the projection, and the snapshot is taken.
+	if code, _, errs := runEmb(t, "generate", "-config", cfg); code != 0 {
+		t.Fatalf("generate: %s", errs)
+	}
+	path := filepath.Join(dir, "main", "com", "app", "listguests", "GuestListProjection.java")
+	os.MkdirAll(filepath.Dir(path), 0o755)
+	os.WriteFile(path, []byte(projection), 0o644)
+	if code, out, errs := runEmb(t, "snapshot", "-config", cfg); code != 0 || !strings.Contains(out, "snapshot of 1 slices") {
+		t.Fatalf("snapshot: %d\n%s\n%s", code, out, errs)
+	}
+
+	// Against its own snapshot, the model has no changes.
+	code, out, _ = runEmb(t, "diff", "-config", cfg, "--json")
+	if code != 0 || !strings.Contains(out, `"slices": []`) || !strings.Contains(out, `"changes": []`) {
+		t.Fatalf("diff after snapshot: %d\n%s", code, out)
+	}
+}

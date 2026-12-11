@@ -1,0 +1,10 @@
+{
+  "name": "event-model-binding-axon",
+  "description": "Builds and rebuilds a Java/Axon/Javalin/React application from an Event Model written in the mermaid-event-model DSL. emb generates what the model fixes; the build-from-model skill writes what decides.",
+  "version": "0.1.0",
+  "author": {
+    "name": "Howard Dierking"
+  },
+  "repository": "https://github.com/howarddierking/event-model-binding-axon",
+  "license": "MIT"
+}
