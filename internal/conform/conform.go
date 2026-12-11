@@ -131,8 +131,10 @@ func (c *checker) slices() {
 		pkg := c.pkg(s.ID)
 		written := inPackage(c.written, pkg)
 
-		if !anyMatch(written, sliceIDRe(s.ID)) {
+		if declaring := firstMatch(written, sliceIDRe(s.ID)); declaring == nil {
 			c.d.Errorf(c.m.Source, s.Line, "slice %s: no ModelSlice names %q in %s, so its work isn't traced as the slice (INV-10)", s.ID, s.ID, pkg)
+		} else {
+			c.registered(s, declaring)
 		}
 
 		switch s.Pattern {
@@ -174,6 +176,22 @@ func (c *checker) rowsUsed() {
 				row, e.Label)
 		}
 	}
+}
+
+// registered: the class declaring the slice's ModelSlice, normally <Slice>Configuration, is used
+// from outside the slice's package. That use is what registers the slice with the application;
+// without it the slice compiles and passes its own tests, but the running application never
+// handles its command or folds its events.
+func (c *checker) registered(s *model.Slice, declaring *source) {
+	name := className(*declaring)
+	use := regexp.MustCompile(`\b` + name + `\b`)
+	for _, src := range c.written {
+		if src.pkg != declaring.pkg && use.MatchString(src.text) {
+			return
+		}
+	}
+	c.d.Errorf(declaring.path, 1, "slice %s: nothing outside %s uses %s, so the slice is never registered with the application",
+		s.ID, declaring.pkg, name)
 }
 
 // commandsOf are the commands a slice issues.
@@ -343,6 +361,15 @@ func anyContains(sources []source, s string) bool {
 		}
 	}
 	return false
+}
+
+func firstMatch(sources []source, re *regexp.Regexp) *source {
+	for i := range sources {
+		if re.MatchString(sources[i].text) {
+			return &sources[i]
+		}
+	}
+	return nil
 }
 
 func anyMatch(sources []source, re *regexp.Regexp) bool {

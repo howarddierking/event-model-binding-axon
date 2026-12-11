@@ -124,6 +124,8 @@ func TestSnapshotOnlyAfterTheCodeMatchesTheModel(t *testing.T) {
 	path := filepath.Join(dir, "main", "com", "app", "listguests", "GuestListProjection.java")
 	os.MkdirAll(filepath.Dir(path), 0o755)
 	os.WriteFile(path, []byte(projection), 0o644)
+	app := filepath.Join(dir, "main", "com", "app", "AppConfiguration.java")
+	os.WriteFile(app, []byte("package com.app;\nfinal class AppConfiguration { void configure() { GuestListProjection.register(); } }\n"), 0o644)
 	if code, out, errs := runEmb(t, "snapshot", "-config", cfg); code != 0 || !strings.Contains(out, "snapshot of 1 slices") {
 		t.Fatalf("snapshot: %d\n%s\n%s", code, out, errs)
 	}

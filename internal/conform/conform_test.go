@@ -100,6 +100,14 @@ class SendWelcomeCommandHandler {
     @CommandHandler
     void handle(SendWelcome command, @InjectEntity @Nullable SendWelcomeBoundary boundary) { }
 }`,
+		"main/com/app/AppConfiguration.java": `package com.app;
+final class AppConfiguration {
+    static void configure(Configurer c) {
+        RegisterConfiguration.configure(c);
+        GuestListProjection.register(c);
+        Welcomer.register(c);
+    }
+}`,
 		"test/com/app/register/RegisterTest.java": `package com.app.register;
 class RegisterTest {
     @Test
@@ -215,6 +223,9 @@ class Extra extends DomainRuleViolatedException { Extra() { super("made-up-rule"
 		{"a View keeps its own row type", func(s map[string]string) {
 			s["main/com/app/listguests/GuestListProjection.java"] = strings.Replace(s["main/com/app/listguests/GuestListProjection.java"], "GuestListRow", "Guest", 1)
 		}, "error: no written code uses GuestListRow, the row the model declares for Guest List"},
+		{"a slice never registered", func(s map[string]string) {
+			s["main/com/app/AppConfiguration.java"] = strings.Replace(s["main/com/app/AppConfiguration.java"], "RegisterConfiguration.configure(c);", "", 1)
+		}, "error: slice register: nothing outside com.app.register uses RegisterConfiguration, so the slice is never registered"},
 		{"a package no slice owns", func(s map[string]string) {
 			s["main/com/app/oldslice/Old.java"] = "package com.app.oldslice;\nclass Old { }"
 		}, "warning: package com.app.oldslice belongs to no slice in the model"},

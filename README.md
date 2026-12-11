@@ -131,6 +131,7 @@ It also derives each slice's pattern (Command, View, Automation or Translation) 
 | Generated code is current | the generated source root differs from what `emb generate` would write now |
 | Nothing generated is copied by hand | a written class has the name of a generated one |
 | Every slice is traced as itself (INV-10) | no `ModelSlice` in the slice's package names the slice id |
+| Every slice is registered | nothing outside the slice's package uses the class declaring its `ModelSlice` |
 | A Command slice decides | there is no `<Command>CommandHandler`, or it doesn't use `<Command>Boundary` |
 | An Automation or Translation acts | nothing in the slice's package issues its command (`new <Command>(`) |
 | A View folds every event the model feeds it | an `event --> readModel` edge has no `@EventHandler` taking that event |
