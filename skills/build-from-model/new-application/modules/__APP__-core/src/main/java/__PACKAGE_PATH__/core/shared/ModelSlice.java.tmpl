@@ -1,0 +1,34 @@
+package __PACKAGE__.core.shared;
+
+import java.util.Set;
+
+/**
+ * A slice of the event model, as the running system knows it: its model id and name, and the
+ * messages and event processors that belong to it.
+ *
+ * <p>This is what lets telemetry say <em>which slice</em> a piece of work is (INV-7, INV-10)
+ * without the observability code knowing anything about the domain. Each slice's configuration
+ * declares its own, and {@link __PACKAGE__.core.__Name__DomainConfiguration#slices()} lists them all.
+ *
+ * @param id         the model's slice id, e.g. {@code place_order}
+ * @param name       the model's slice name, e.g. {@code Place Order}
+ * @param messages   the command and query types this slice handles
+ * @param processors the event processors that run this slice's event handlers
+ */
+public record ModelSlice(String id, String name, Set<Class<?>> messages, Set<String> processors) {
+
+    public ModelSlice {
+        id = Require.text(id, "id");
+        name = Require.text(name, "name");
+        messages = Set.copyOf(messages);
+        processors = Set.copyOf(processors);
+    }
+
+    public static ModelSlice handling(String id, String name, Class<?>... messages) {
+        return new ModelSlice(id, name, Set.of(messages), Set.of());
+    }
+
+    public ModelSlice runningProcessor(String processorName) {
+        return new ModelSlice(id, name, messages, Set.of(processorName));
+    }
+}

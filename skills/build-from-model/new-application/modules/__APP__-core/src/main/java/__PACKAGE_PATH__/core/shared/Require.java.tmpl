@@ -1,0 +1,40 @@
+package __PACKAGE__.core.shared;
+
+/**
+ * Field guards for command and value records.
+ *
+ * <p>Commands are <strong>total</strong>: every field a command declares carries a value. The
+ * event model has no syntax for an optional command field, because a half-populated intent is
+ * not an intent — if a command does not need a value, that value is not declared on it.
+ *
+ * <p>The guard belongs in the record's compact constructor rather than only at the API edge.
+ * A route's shape checks (the API module's {@code Fields}) reject a blank field with a 400, and
+ * should keep doing so — a malformed request must never become a command — but that protects one caller on one
+ * transport. This protects the type, so an automation, a translation slice, or a test cannot
+ * construct a malformed command either.
+ *
+ * <p>These throw {@link IllegalArgumentException}, deliberately <em>not</em>
+ * {@link DomainRuleViolatedException}. A null field is a programming error, not a refused
+ * business rule: it is a 400 at the edge and a bug anywhere else, and must never surface as a
+ * 409 or 422.
+ */
+public final class Require {
+
+    private Require() {}
+
+    /** Requires readable text — rejects null, empty, and whitespace-only. */
+    public static String text(String value, String field) {
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException(field + " is required");
+        }
+        return value.trim();
+    }
+
+    /** Requires a present value of any other type. */
+    public static <T> T present(T value, String field) {
+        if (value == null) {
+            throw new IllegalArgumentException(field + " is required");
+        }
+        return value;
+    }
+}

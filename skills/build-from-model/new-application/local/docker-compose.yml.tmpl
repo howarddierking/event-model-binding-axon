@@ -1,0 +1,145 @@
+# Local development stack.
+#
+# Start with:  docker compose -f local/docker-compose.yml up -d
+#
+# Nothing here is production configuration: authentication is off everywhere and data lives
+# in local volumes. It exists so the whole system — event store, read models, message broker
+# and observability — can be run on one machine.
+
+name: __APP__
+
+services:
+
+  # --------------------------------------------------------------------------------------
+  # Event store and message router.
+  #
+  # AXONIQ_AXONSERVER_STANDALONE_DCB=true is the important one: it enables the Dynamic
+  # Consistency Boundary event store. Without it the server runs in classic aggregate mode
+  # and the application's DCB append conditions will not work.
+  # --------------------------------------------------------------------------------------
+  axonserver:
+    image: axoniq/axonserver:2026.1.0
+    container_name: __APP__-axonserver
+    hostname: axonserver
+    ports:
+      - "8024:8024"   # web dashboard + REST
+      - "8124:8124"   # gRPC, what the application connects to
+    environment:
+      AXONIQ_AXONSERVER_HOSTNAME: axonserver
+      AXONIQ_AXONSERVER_STANDALONE_DCB: "true"
+      AXONIQ_AXONSERVER_DEVMODE_ENABLED: "true"
+      # Export Axon Server's own telemetry to the Aspire dashboard.
+      AXONIQ_AXONSERVER_OTLP_ENABLED: "true"
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://aspire-dashboard:18889
+      OTEL_SERVICE_NAME: axonserver
+    # All three directories must survive the container. /axonserver/log is the replication
+    # log: lose it while keeping data, and Axon Server refuses to start ("Last applied index
+    # ... is higher than last log index 0") the next time the container is recreated.
+    volumes:
+      - axonserver-data:/axonserver/data
+      - axonserver-events:/axonserver/events
+      - axonserver-log:/axonserver/log
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8024/actuator/health || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 20s
+
+  # --------------------------------------------------------------------------------------
+  # Read models and event-processor tracking tokens. Derived state only — safe to drop and
+  # rebuild by replaying the event store.
+  # --------------------------------------------------------------------------------------
+  postgres:
+    image: postgres:18
+    container_name: __APP__-postgres
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: __APP__
+      POSTGRES_USER: __APP__
+      POSTGRES_PASSWORD: __APP__
+    volumes:
+      # PostgreSQL 18+ wants the mount one level up, at /var/lib/postgresql, and puts the
+      # cluster in a major-version subdirectory beneath it. Mounting the older
+      # /var/lib/postgresql/data path makes the image refuse to start outright.
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U __APP__ -d __APP__"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # --------------------------------------------------------------------------------------
+  # Kafka-compatible broker for integration events. Redpanda speaks the Kafka protocol with
+  # a single binary and no ZooKeeper/KRaft ceremony, which is why it is used locally; the
+  # application only ever sees the Kafka API.
+  #
+  # Two listeners: `internal` for other containers, `external` on 19092 for the application
+  # running on the host. Using the wrong one is the usual cause of "connects, then times out".
+  # --------------------------------------------------------------------------------------
+  redpanda:
+    image: redpandadata/redpanda:v26.2.1
+    container_name: __APP__-redpanda
+    command:
+      - redpanda start
+      - --smp 1
+      - --memory 1G
+      - --overprovisioned
+      - --node-id 0
+      - --check=false
+      - --kafka-addr internal://0.0.0.0:9092,external://0.0.0.0:19092
+      - --advertise-kafka-addr internal://redpanda:9092,external://localhost:19092
+      - --rpc-addr redpanda:33145
+      - --advertise-rpc-addr redpanda:33145
+    ports:
+      - "9092:9092"
+      - "19092:19092"
+      - "9644:9644"   # admin API
+    volumes:
+      - redpanda-data:/var/lib/redpanda/data
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health | grep -q 'Healthy:.*true'"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Browse topics and messages at http://localhost:8085
+  redpanda-console:
+    image: redpandadata/console:v3.10.0
+    container_name: __APP__-redpanda-console
+    ports:
+      - "8085:8080"
+    environment:
+      KAFKA_BROKERS: redpanda:9092
+    depends_on:
+      redpanda:
+        condition: service_healthy
+
+  # --------------------------------------------------------------------------------------
+  # Observability. The Aspire dashboard is a standalone OTLP receiver and viewer for traces,
+  # metrics and logs — no .NET involved; it accepts telemetry from anything that speaks OTLP.
+  #
+  # Port mapping is the confusing part: the dashboard listens on 18889 (gRPC) and 18890
+  # (HTTP) inside the container, published as the conventional 4317/4318 on the host, so the
+  # application needs no unusual configuration.
+  # --------------------------------------------------------------------------------------
+  aspire-dashboard:
+    image: mcr.microsoft.com/dotnet/aspire-dashboard:9.5.2
+    container_name: __APP__-aspire-dashboard
+    ports:
+      - "18888:18888"   # dashboard UI
+      - "4317:18889"    # OTLP/gRPC
+      - "4318:18890"    # OTLP/HTTP
+    environment:
+      # Local development only — this removes the login token.
+      DOTNET_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS: "true"
+      DOTNET_DASHBOARD_OTLP_ENDPOINT_URL: http://0.0.0.0:18889
+      DOTNET_DASHBOARD_OTLP_HTTP_ENDPOINT_URL: http://0.0.0.0:18890
+
+volumes:
+  axonserver-data:
+  axonserver-events:
+  axonserver-log:
+  postgres-data:
+  redpanda-data:

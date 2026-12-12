@@ -1,0 +1,18 @@
+package __PACKAGE__.integration.contracts;
+
+/**
+ * The topics this application publishes to and consumes from. None yet.
+ *
+ * <p>Nothing is published until something in the event model is chosen for export. See
+ * {@link __PACKAGE__.integration.IntegrationConfiguration} for why that is a decision rather than an
+ * omission.
+ *
+ * <p>Topics are versioned <em>in the name</em> ({@code __NAMESPACE__.something.v1}). A breaking
+ * change to a payload means a new topic alongside the old one until every party has moved, never
+ * an in-place change to a topic other systems already use.
+ */
+public final class IntegrationTopics {
+
+    private IntegrationTopics() {
+    }
+}

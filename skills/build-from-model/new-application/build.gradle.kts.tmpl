@@ -1,0 +1,69 @@
+plugins {
+    java
+}
+
+allprojects {
+    group = "__PACKAGE__"
+    version = "0.1.0-SNAPSHOT"
+}
+
+subprojects {
+    // java-library, so modules can distinguish their public contract (`api`) from their
+    // internal dependencies (`implementation`) — which is how the module layering in
+    // docs/binding-axon.md is actually enforced rather than merely described.
+    apply(plugin = "java-library")
+
+    val libs = rootProject.libs
+
+    extensions.configure<JavaPluginExtension> {
+        toolchain {
+            languageVersion.set(JavaLanguageVersion.of(libs.versions.java.get().toInt()))
+        }
+    }
+
+    dependencies {
+        // Every module speaks Axon messages, logs through SLF4J and annotates nullability.
+        add("implementation", platform(libs.axon.bom))
+        add("implementation", platform(libs.jackson.bom))
+        add("implementation", libs.slf4j.api)
+        // Not compile-only: Axon reads @Nullable reflectively at runtime to decide whether a
+        // missing entity is an error or an empty consistency boundary. Dropping this from the
+        // runtime classpath turns "no events yet" into EntityNotFoundException.
+        add("api", libs.jspecify)
+
+        add("testImplementation", platform(libs.junit.bom))
+        add("testImplementation", libs.junit.jupiter)
+        add("testImplementation", libs.assertj)
+        add("testRuntimeOnly", libs.junit.platform.launcher)
+    }
+
+    tasks.withType<JavaCompile>().configureEach {
+        options.encoding = "UTF-8"
+        options.compilerArgs.addAll(listOf(
+            "-Xlint:all",
+            "-Xlint:-serial",
+            // Axon Server connector classes carry Spring Boot annotations we deliberately do
+            // not depend on; javac warns it cannot read them, which is expected and harmless.
+            "-Xlint:-classfile",
+            // Required: Jackson 3 and Axon both resolve record/constructor parameter names
+            // reflectively. Without this, deserialisation of commands and events breaks.
+            "-parameters",
+        ))
+    }
+
+    tasks.withType<Test>().configureEach {
+        useJUnitPlatform()
+        systemProperty("axon.axonserver.suppressDownloadMessage", "true")
+        testLogging {
+            events("failed")
+            exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+        }
+    }
+}
+
+/**
+ * Convenience accessor so subprojects can reach the version catalog from the
+ * `subprojects { }` block, where the generated `libs` accessor is not in scope.
+ */
+val Project.libs: org.gradle.accessors.dm.LibrariesForLibs
+    get() = extensions.getByType()

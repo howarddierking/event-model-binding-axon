@@ -1,0 +1,14 @@
+package __PACKAGE__.integration.outbound;
+
+/**
+ * Port for pushing a contract object onto an external topic. Keeps the translators free of
+ * Kafka types, which is what makes them unit-testable.
+ */
+public interface IntegrationEventPublisher {
+
+    /**
+     * @param key partition key. Use the entity identity so that all messages about the same
+     *            thing land on one partition and therefore stay ordered for consumers.
+     */
+    void publish(String topic, String key, Object payload);
+}

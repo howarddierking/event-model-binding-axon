@@ -1,6 +1,6 @@
 ---
 name: build-from-model
-description: Bring an application built with the Axon binding up to date with its event model. Diffs the model against the snapshot of the last good build, regenerates the code the model fixes with emb, writes or updates the hand-written code each changed slice needs (handlers, refusals, projections, queries, adapters, tests), and takes a new snapshot once emb check and the build pass. Use after the model (model.md and its slice specs) has changed, or to build a new project's slices for the first time.
+description: Bring an application built with the Axon binding up to date with its event model, or start a new one from a model. In a directory with only an event model, creates the application's skeleton (Gradle modules, Axon, Javalin, Postgres, Kafka, OpenTelemetry, a React shell, local docker-compose) first. Then diffs the model against the snapshot of the last good build, regenerates the code the model fixes with emb, writes or updates the hand-written code each changed slice needs (handlers, refusals, projections, queries, adapters, tests), and takes a new snapshot once emb check and the build pass. Use after the model (model.md and its slice specs) has changed, or to build a new application from a model for the first time.
 argument-hint: [slice-id ...]
 ---
 
@@ -15,6 +15,48 @@ steps. You do the writing.
 
 If `$ARGUMENTS` names slice ids, work on those slices only. Otherwise work on every slice the diff
 reports.
+
+## First run: a new application
+
+If there is no `emb.yaml` in the working directory or above it, there is no application yet. Make
+one from the model before anything else. Check first that `emb` and `emb-axon` are installed
+(`emb version`, `emb-axon version`); if not, tell the user how, as in step 2 below, and stop.
+
+1. **Find the model:** a markdown file whose mermaid block starts with `eventModel`, with its slice
+   specifications in the sibling directory `<name>-slices/` (`model.md` and `model-slices/`). If
+   there is none, stop: tell the user to author one first with the mermaid-event-model plugin's
+   skills (`create-event-model` or `event-model`, then `add-slices`, `spec-slices` and
+   `add-tests`), and to run this skill again once it exists. If there are several, ask which.
+2. **Ask the user, in one question round,** for:
+   - the app's name: lower-case letters and digits (`shop`). Propose the directory's name,
+     lower-cased, with everything else dropped;
+   - the Java base package (`com.shop`). Propose `com.<name>`;
+   - the events namespace, which every stored event name starts with and which can't change once
+     events are stored. Propose the app's name.
+
+   Derive the PascalCase name (`Shop`) from the app's name; ask only if the split into words isn't
+   obvious.
+3. **Instantiate the template** in `new-application/`, beside this skill, exactly as its
+   `TEMPLATE.md` says: copy every file but `TEMPLATE.md`, substitute the placeholders in each
+   `.tmpl` file and drop the suffix, substitute them in every path, and copy the binary files
+   (`gradle-wrapper.jar`, `gradlew`, `gradlew.bat`) byte for byte, keeping `gradlew` executable.
+   Then copy `logical-spec.md`, also beside this skill, to `docs/logical-spec.md`. Nothing should
+   still match `__[A-Za-z_]+__` afterwards.
+4. **Generate and build:**
+
+   ```bash
+   emb generate
+   ./gradlew build
+   ```
+
+   The generated code for every slice compiles in the skeleton before any slice is written. A
+   failure here is in the template or emb, not the model: say so, and stop.
+5. **Carry on with the loop below** to build every slice: with no snapshot, every slice is
+   `added`. The application's docs that the loop reads now exist.
+
+Never start the application, the UI or the local stack. When the build passes, tell the user the
+commands, from the new `README.md`: `docker compose -f local/docker-compose.yml up -d`,
+`./gradlew :<app>-app:run`, and `cd ui && bun install && bun run dev`.
 
 ## Before you start
 
@@ -114,15 +156,16 @@ Then write what its pattern needs, following `docs/adding-a-slice.md`:
 | Automation | what reads the read model and sends the command, plus the command's handler as for a Command |
 | Translation | what receives the external event (the generated record) and sends the command, plus the command's handler |
 
-**Registering a slice** is two edits to the domain configuration (`HotelDomainConfiguration` in
-the hotel): the `configure(...)` call that wires its handler or projection, and its `SLICE` in
-`slices()`, which traces its work as the slice (INV-10). `emb check` fails a slice whose
-configuration nothing outside its package uses, but can't tell whether both edits were made.
+**Registering a slice** is two edits to the domain configuration (`<Name>DomainConfiguration`;
+`HotelDomainConfiguration` in the hotel): the `configure(...)` call that wires its handler or
+projection, and its `SLICE` in `slices()`, which traces its work as the slice (INV-10). `emb check`
+fails a slice whose configuration nothing outside its package uses, but can't tell whether both
+edits were made.
 
 **Refusals:** one class per error code, not per slice. If the code already has a class, which is
-usually in the shared package (`com.hotel.core.shared` in the hotel) because another slice refuses
-with it too, reuse it. If a code you are adding a class for is used by another slice's tests as
-well, put the class in the shared package.
+usually in the shared package (`<package>.core.shared`; `com.hotel.core.shared` in the hotel)
+because another slice refuses with it too, reuse it. If a code you are adding a class for is used
+by another slice's tests as well, put the class in the shared package.
 
 **Values the system assigns** (ids, timestamps) come from what the configuration injects: a
 `Clock`, an id supplier. Never `Instant.now()` or `UUID.randomUUID()` in a handler. See
@@ -136,9 +179,9 @@ with `@DisplayName("<the exact title>")`. Transcribe each given/when/then:
   field by field (`eventsSatisfy`) when the model leaves any field out, such as a timestamp the
   system assigns. Prove a system-assigned value in a test of its own, where the clock is the
   point.
-- **Use the shared test helpers** (`com.hotel.core.Synthetic` in the hotel) for synthetic
-  values, given events and refusal assertions. Add to them rather than declaring constants in
-  one test class, so every slice's tests share one vocabulary.
+- **Use the shared test helpers** (`<package>.core.Synthetic`; `com.hotel.core.Synthetic` in the
+  hotel) for synthetic values, given events and refusal assertions. Add to them rather than
+  declaring constants in one test class, so every slice's tests share one vocabulary.
 - **Add the boundary's narrowness test:** the same command on a different key (another room,
   another email) is unaffected. `docs/adding-a-slice.md` explains why.
 

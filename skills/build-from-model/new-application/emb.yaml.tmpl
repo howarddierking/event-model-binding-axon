@@ -1,0 +1,10 @@
+model: __MODEL__
+binding: axon
+java:
+  package: __PACKAGE__.core
+  generatedSources: modules/__APP__-core/src/generated/java
+  sources: modules/__APP__-core/src/main/java
+  testSources: modules/__APP__-core/src/test/java
+  edgeSources: [modules/__APP__-api/src/main/java]
+events:
+  namespace: __NAMESPACE__

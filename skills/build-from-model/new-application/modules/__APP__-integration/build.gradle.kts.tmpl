@@ -1,0 +1,13 @@
+/*
+ * The boundary with the outside world: Kafka (Redpanda locally).
+ *
+ * This module is an anti-corruption layer. Internal domain events are never published to
+ * Kafka as-is, and external messages are never handed to the domain as-is — both are
+ * translated through the explicitly versioned contracts in the `contracts` package.
+ */
+dependencies {
+    api(project(":__APP__-core"))
+
+    implementation(libs.kafka.clients)
+    implementation(libs.jackson.databind)
+}

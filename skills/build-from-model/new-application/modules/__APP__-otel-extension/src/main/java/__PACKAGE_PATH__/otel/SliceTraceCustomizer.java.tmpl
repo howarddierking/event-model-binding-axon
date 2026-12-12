@@ -1,0 +1,16 @@
+package __PACKAGE__.otel;
+
+import io.opentelemetry.sdk.autoconfigure.spi.AutoConfigurationCustomizer;
+import io.opentelemetry.sdk.autoconfigure.spi.AutoConfigurationCustomizerProvider;
+
+/**
+ * Wraps whatever sampler the agent was configured with in a {@link SliceTraceSampler}. Found by the
+ * agent through {@code META-INF/services}.
+ */
+public final class SliceTraceCustomizer implements AutoConfigurationCustomizerProvider {
+
+    @Override
+    public void customize(AutoConfigurationCustomizer autoConfiguration) {
+        autoConfiguration.addSamplerCustomizer((sampler, config) -> new SliceTraceSampler(sampler));
+    }
+}

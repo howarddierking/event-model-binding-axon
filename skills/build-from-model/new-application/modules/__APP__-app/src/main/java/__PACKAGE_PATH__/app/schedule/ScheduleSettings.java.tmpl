@@ -1,0 +1,14 @@
+package __PACKAGE__.app.schedule;
+
+import java.time.Duration;
+import java.time.ZoneId;
+
+/**
+ * @param timeZone      the application's time zone. Its one clock is built in this zone, so "today"
+ *                      means the same day to every slice and to the schedule, whatever the server's
+ *                      zone is.
+ * @param sweepInterval how often each automation sweeps. Whatever an automation should act on is
+ *                      acted on within one interval of being due.
+ */
+public record ScheduleSettings(ZoneId timeZone, Duration sweepInterval) {
+}

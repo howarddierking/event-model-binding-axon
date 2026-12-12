@@ -1,0 +1,70 @@
+package __PACKAGE__.core;
+
+import __PACKAGE__.core.shared.DomainRuleViolatedException;
+import org.axonframework.messaging.eventhandling.EventMessage;
+import org.axonframework.test.fixture.AxonTestFixture;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.function.Consumer;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * The obviously-synthetic values slice tests fill omitted fields with (TR-4), and the helpers every
+ * slice's tests share. No assertion turns on a synthetic value.
+ *
+ * <p>Add a constant here, rather than in one test class, the first time a slice's tests need it, so
+ * every slice's tests share one vocabulary: {@code public static final String EMAIL =
+ * "synthetic@example.invalid";}, and a builder for an event filled synthetically apart from the
+ * fields a test names.
+ */
+public final class Synthetic {
+
+    public static LocalDate date(String text) {
+        return LocalDate.parse(text);
+    }
+
+    public static Instant instant(String text) {
+        return Instant.parse(text);
+    }
+
+    /** The model's {@code clock["Now"]} as a fixed clock in UTC, the zone the model's tests take. */
+    public static Clock now(String instant) {
+        return Clock.fixed(Instant.parse(instant), ZoneOffset.UTC);
+    }
+
+    public static Consumer<Throwable> refusedWith(String code) {
+        return exception -> assertThat(DomainRuleViolatedException.violationOf(exception))
+                .isNotNull()
+                .extracting(violation -> violation.code())
+                .isEqualTo(code);
+    }
+
+    /**
+     * The one event a command published, as its payload, for asserting on the fields a model test
+     * names (TR-4) with {@code eventsSatisfy}, rather than on the whole event.
+     */
+    public static <T> T onlyEvent(List<?> events, Class<T> type) {
+        assertThat(events).hasSize(1);
+        Object event = events.getFirst();
+        if (event instanceof EventMessage message) {
+            event = message.payload();
+        }
+        assertThat(event).isInstanceOf(type);
+        return type.cast(event);
+    }
+
+    /** Stops a fixture that may not have been built. */
+    public static void stop(AxonTestFixture fixture) {
+        if (fixture != null) {
+            fixture.stop();
+        }
+    }
+
+    private Synthetic() {
+    }
+}

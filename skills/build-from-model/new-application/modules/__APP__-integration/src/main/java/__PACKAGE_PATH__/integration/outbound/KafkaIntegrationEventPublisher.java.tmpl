@@ -1,0 +1,64 @@
+package __PACKAGE__.integration.outbound;
+
+import org.apache.kafka.clients.producer.KafkaProducer;
+import org.apache.kafka.clients.producer.Producer;
+import org.apache.kafka.clients.producer.ProducerConfig;
+import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.common.serialization.StringSerializer;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.util.Properties;
+
+public class KafkaIntegrationEventPublisher implements IntegrationEventPublisher, AutoCloseable {
+
+    private static final Logger logger = LoggerFactory.getLogger(KafkaIntegrationEventPublisher.class);
+
+    private final Producer<String, String> producer;
+    private final JsonMapper jsonMapper;
+
+    public KafkaIntegrationEventPublisher(String bootstrapServers, JsonMapper jsonMapper) {
+        this(defaultProducer(bootstrapServers), jsonMapper);
+    }
+
+    KafkaIntegrationEventPublisher(Producer<String, String> producer, JsonMapper jsonMapper) {
+        this.producer = producer;
+        this.jsonMapper = jsonMapper;
+    }
+
+    @Override
+    public void publish(String topic, String key, Object payload) {
+        String json = jsonMapper.writeValueAsString(payload);
+        // Block until the broker acknowledges. The caller is an event handler inside a
+        // streaming processor: if the send fails, the exception must propagate so the token
+        // is not advanced and the event is retried. Fire-and-forget here would silently drop
+        // integration events on broker trouble.
+        try {
+            var metadata = producer.send(new ProducerRecord<>(topic, key, json)).get();
+            logger.debug("Published to {}-{} at offset {}", topic, metadata.partition(), metadata.offset());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted publishing to " + topic, e);
+        } catch (Exception e) {
+            throw new IllegalStateException("Failed publishing to " + topic, e);
+        }
+    }
+
+    @Override
+    public void close() {
+        producer.close();
+    }
+
+    private static Producer<String, String> defaultProducer(String bootstrapServers) {
+        var props = new Properties();
+        props.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers);
+        props.put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class.getName());
+        props.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, StringSerializer.class.getName());
+        props.put(ProducerConfig.CLIENT_ID_CONFIG, "__APP__-app-producer");
+        // Ordering and durability matter more than throughput for integration events.
+        props.put(ProducerConfig.ACKS_CONFIG, "all");
+        props.put(ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG, true);
+        return new KafkaProducer<>(props);
+    }
+}

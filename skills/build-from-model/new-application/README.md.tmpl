@@ -1,0 +1,136 @@
+# __Name__
+
+An event-sourced application built from its event model, on **Axon Framework 5** with
+**Dynamic Consistency Boundaries**, by the Axon binding of
+[mermaid-event-model](https://github.com/howarddierking/mermaid-event-model).
+
+The event model is the specification: [__MODEL__](__MODEL__), with one specification per slice in
+the directory beside it. Which slices exist is decided in the model, not here.
+
+---
+
+## Building from the model
+
+The binding's `emb` tool reads the model, per [emb.yaml](emb.yaml):
+
+```bash
+emb diff       # what changed in the model since the last good build
+emb generate   # writes the Java the model fixes into modules/__APP__-core/src/generated/java
+emb check      # confirms the code still matches the model
+emb snapshot   # records the model as of a good build, in .emb/model.json
+```
+
+Generated code (events, tags, commands, consistency boundaries, read-model rows, service ports)
+is replaced on every run and never edited. Everything that decides is written by hand, beside it
+in the same packages: see [docs/adding-a-slice.md](docs/adding-a-slice.md).
+
+The `build-from-model` skill, from the `event-model-binding-axon` Claude Code plugin, runs the
+whole loop: run `/build-from-model` after changing the model. `emb` comes from
+`event-model-cli` and `emb-axon` from `event-model-binding-axon`; both must be on `PATH`.
+
+---
+
+## Running it
+
+Requires **JDK 25**, **Docker**, and **bun** (or Node.js) for the UI.
+
+```bash
+# 1. Local infrastructure: event store, database, broker, telemetry
+docker compose -f local/docker-compose.yml up -d
+
+# 2. Build and test the JVM modules
+./gradlew build
+
+# 3. Run the application (starts with the OpenTelemetry agent attached)
+./gradlew :__APP__-app:run
+
+# 4. In another terminal, the UI
+cd ui && bun install && bun run dev
+```
+
+`curl localhost:7070/health` answers `{"status":"UP"}` once the application is running.
+
+### What is running where
+
+| | URL | Notes |
+|---|---|---|
+| UI | <http://localhost:5173> | Vite dev server; proxies `/api` to the API |
+| API | <http://localhost:7070> | Javalin |
+| Aspire Dashboard | <http://localhost:18888> | traces, metrics, logs |
+| Axon Server | <http://localhost:8024> | event store dashboard |
+| Redpanda Console | <http://localhost:8085> | browse integration topics |
+| PostgreSQL | `localhost:5432` | database, user and password are all `__APP__` |
+
+### Starting over with empty stores
+
+When the shape of a stored event changes, the old events no longer read as the new shape. Locally,
+the simplest fix is to wipe the stores and start again. Stop the application and the UI first.
+
+```bash
+# Removes the containers and every volume: events, read models, broker data
+docker compose -f local/docker-compose.yml down -v
+
+# Brings the stack back up empty
+docker compose -f local/docker-compose.yml up -d
+```
+
+Flyway recreates the read-model tables when the application next starts.
+
+---
+
+## Layout
+
+```
+modules/
+  __APP__-core/           the domain — DCB vertical slices, Axon only (src/generated/java is emb's)
+  __APP__-persistence/    JDBC read-model adapters, Flyway migrations, token store
+  __APP__-api/            Javalin routes and wire DTOs, problem-details error mapping
+  __APP__-integration/    Kafka anti-corruption layer, adapters for the model's services
+  __APP__-app/            composition root: main, wiring, observability, schedule
+  __APP__-otel-extension/ OpenTelemetry agent extension: keeps only traces a slice started
+ui/                       React + TypeScript + Vite
+local/                    docker-compose stack for the local inner dev loop
+docs/                     the logical spec, this binding's mapping, the slice recipe
+__MODEL__                 the event model
+emb.yaml                  where emb reads the model and writes the generated code
+```
+
+`__APP__-core` knows nothing about HTTP, Kafka or SQL. The dependency rules are enforced by the
+build, not by convention: see [docs/binding-axon.md](docs/binding-axon.md).
+
+---
+
+## Documentation
+
+- **[Logical specification](docs/logical-spec.md)** — what any implementation of the model must
+  satisfy, independent of stack
+- **[Binding: Axon](docs/binding-axon.md)** — how it fits together on this stack
+- **[Adding a slice](docs/adding-a-slice.md)** — the recipe for implementing a slice of the model
+- **[Model questions](docs/model-questions.md)** — gaps raised against the model, waiting for
+  answers
+
+---
+
+## Licensing note
+
+The Axon Framework **core** (`org.axonframework:axon-messaging`, `-modelling`,
+`-eventsourcing`, `-test`) is Apache-2.0.
+
+The **Axon Server connector** (`io.axoniq.framework:axon-server-connector`) is licensed under
+the [AxonIQ Terms of Service](https://www.axoniq.io/legal/terms-of-service): free for
+evaluation, with registration and a commercial licence required for continued use. It is
+referenced only by `__APP__-app`. Read the terms before deploying.
+
+---
+
+## Operational facts worth knowing early
+
+- **Axon Server holds the source of truth.** PostgreSQL holds only derived state — read models
+  and tracking tokens — and can be dropped and rebuilt by replaying. Deleting the
+  `axonserver-events` volume is not recoverable.
+- **Reads are eventually consistent.** A write returns once the event is durable; the
+  projection catches up asynchronously.
+- **`AXONIQ_AXONSERVER_STANDALONE_DCB=true` is required.** Without it Axon Server runs in
+  classic aggregate mode and DCB append conditions do not work.
+- **Security is not implemented.** No authentication, authorisation or rate limiting anywhere.
+  That has to be designed before this leaves a developer's machine.

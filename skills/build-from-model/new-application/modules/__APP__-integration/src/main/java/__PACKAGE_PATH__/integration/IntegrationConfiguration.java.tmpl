@@ -1,0 +1,58 @@
+package __PACKAGE__.integration;
+
+import __PACKAGE__.integration.outbound.IntegrationEventPublisher;
+import __PACKAGE__.integration.outbound.KafkaIntegrationEventPublisher;
+import org.axonframework.eventsourcing.configuration.EventSourcingConfigurer;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * Registers the Kafka publisher, and the adapters for the services the model calls.
+ * <strong>Nothing publishes and nothing is consumed yet.</strong>
+ *
+ * <p>The machinery is here and working; nothing in the event model has been chosen for export.
+ * That restraint is deliberate: every event published becomes a contract other systems depend on
+ * and is expensive to withdraw, so events go on a topic when something outside genuinely needs
+ * them, not because they exist.
+ *
+ * <h2>Adding a service adapter</h2>
+ * <p>The model's services are generated as ports in {@code __PACKAGE__.core.services}. An adapter
+ * for one lives in {@code gateways/} and is registered below, so the slice's configuration can
+ * resolve it with {@code c.getComponent(Port.class)}. A real service and a local simulator are two
+ * adapters for the same port; nothing in {@code __APP__-core} changes between them.
+ *
+ * <h2>Adding an outbound slice</h2>
+ * <ol>
+ *   <li>Add a versioned contract record in {@code contracts/}, distinct from the domain event
+ *       even when the fields currently match.</li>
+ *   <li>Add a translator with {@code @EventHandler} methods that map the domain event to it and
+ *       publish through {@link IntegrationEventPublisher}.</li>
+ *   <li>Register it here on its own {@code PooledStreamingEventProcessorModule}, so it gets its
+ *       own tracking token and can lag or replay without affecting read models.</li>
+ * </ol>
+ *
+ * <h2>Adding an inbound slice</h2>
+ * <p>Consume the topic in {@code inbound/}, translate to a <em>command</em> — never straight to an
+ * event — and let the domain refuse it. Kafka delivers at-least-once, so make the command safe to
+ * replay: a repeated command that trips its own DCB rule is already idempotent, and that is
+ * cheaper and more reliable than a deduplication table. A consumer is not driven by the event
+ * store, so the composition root starts and stops it directly.
+ */
+public final class IntegrationConfiguration {
+
+    public static EventSourcingConfigurer configure(
+            EventSourcingConfigurer configurer,
+            IntegrationSettings settings,
+            JsonMapper jsonMapper
+    ) {
+        var publisher = new KafkaIntegrationEventPublisher(settings.bootstrapServers(), jsonMapper);
+
+        return configurer.componentRegistry(registry -> registry
+                .registerComponent(IntegrationEventPublisher.class, cfg -> publisher)
+                // One line per service adapter, e.g.
+                // .registerComponent(PaymentService.class, cfg -> new SimulatedPaymentService())
+        );
+    }
+
+    private IntegrationConfiguration() {
+    }
+}

@@ -1,0 +1,118 @@
+package __PACKAGE__.persistence;
+
+import org.axonframework.common.jdbc.ConnectionExecutor;
+import org.axonframework.conversion.CachingSupplier;
+import org.axonframework.messaging.core.unitofwork.ProcessingLifecycle;
+import org.axonframework.messaging.core.unitofwork.transaction.Transaction;
+import org.axonframework.messaging.core.unitofwork.transaction.TransactionManager;
+import org.axonframework.messaging.core.unitofwork.transaction.jdbc.JdbcTransactionalExecutorProvider;
+import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import javax.sql.DataSource;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.util.Objects;
+
+/**
+ * Binds a JDBC transaction to Axon's unit of work.
+ *
+ * <p>Axon 5's Apache-2.0 core ships a JPA transaction manager but no JDBC one, while
+ * {@link org.axonframework.messaging.eventhandling.processing.streaming.token.store.jdbc.JdbcTokenStore
+ * JdbcTokenStore} refuses to run without a {@code ConnectionExecutor} on the processing
+ * context. This class supplies it. Registering it as a {@code TransactionManager} component is
+ * enough — Axon's default {@code UnitOfWorkFactory} attaches it to every unit of work.
+ *
+ * <p><strong>The connection is opened lazily.</strong> Most units of work in this application —
+ * every command, since the write side talks only to Axon Server — never touch Postgres at all.
+ * Acquiring a pooled connection eagerly for each of them would burn the pool on work that does
+ * not need it, so the connection is opened on first use and commit/rollback are no-ops if it
+ * never was.
+ *
+ * <p>{@link #requiresSameThreadInvocations()} returns {@code true} because a JDBC
+ * {@link Connection} is not thread-safe; that also removes any need to synchronise the lazy
+ * initialisation below.
+ */
+public class JdbcTransactionManager implements TransactionManager {
+
+    private static final Logger logger = LoggerFactory.getLogger(JdbcTransactionManager.class);
+
+    private final DataSource dataSource;
+
+    public JdbcTransactionManager(DataSource dataSource) {
+        this.dataSource = Objects.requireNonNull(dataSource, "dataSource");
+    }
+
+    @Override
+    public Transaction startTransaction() {
+        return new LazyJdbcTransaction(dataSource);
+    }
+
+    @Override
+    public void attachToProcessingLifecycle(ProcessingLifecycle processingLifecycle) {
+        processingLifecycle.runOnPreInvocation(context -> {
+            LazyJdbcTransaction transaction = new LazyJdbcTransaction(dataSource);
+            context.putResource(
+                    JdbcTransactionalExecutorProvider.SUPPLIER_KEY,
+                    // CachingSupplier is lazy: nothing opens a connection until a component
+                    // actually asks for the executor.
+                    CachingSupplier.of(() -> new ConnectionExecutor(transaction::connection))
+            );
+            context.runOnCommit(ignored -> transaction.commit());
+            context.onError((ignored, phase, error) -> transaction.rollback());
+        });
+    }
+
+    @Override
+    public boolean requiresSameThreadInvocations() {
+        return true;
+    }
+
+    private static final class LazyJdbcTransaction implements Transaction {
+
+        private final DataSource dataSource;
+        private @Nullable Connection connection;
+
+        private LazyJdbcTransaction(DataSource dataSource) {
+            this.dataSource = dataSource;
+        }
+
+        private Connection connection() throws SQLException {
+            if (connection == null) {
+                Connection opened = dataSource.getConnection();
+                opened.setAutoCommit(false);
+                connection = opened;
+            }
+            return connection;
+        }
+
+        @Override
+        public void commit() {
+            finish(Connection::commit);
+        }
+
+        @Override
+        public void rollback() {
+            finish(Connection::rollback);
+        }
+
+        private void finish(SqlAction action) {
+            Connection open = connection;
+            if (open == null) {
+                return; // never used — nothing to commit or roll back
+            }
+            connection = null;
+            try (open) {
+                action.apply(open);
+            } catch (SQLException e) {
+                throw new IllegalStateException("Failed to complete JDBC transaction", e);
+            }
+        }
+    }
+
+    @FunctionalInterface
+    private interface SqlAction {
+        void apply(Connection connection) throws SQLException;
+    }
+}

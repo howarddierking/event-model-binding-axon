@@ -1,0 +1,170 @@
+package __PACKAGE__.app;
+
+import __PACKAGE__.api.__Name__Api;
+import __PACKAGE__.app.observability.OpenTelemetrySpanFactory;
+import __PACKAGE__.app.schedule.__Name__Schedule;
+import __PACKAGE__.core.__Name__DomainConfiguration;
+import __PACKAGE__.integration.IntegrationConfiguration;
+import __PACKAGE__.persistence.PersistenceConfiguration;
+import io.axoniq.framework.axonserver.connector.api.AxonServerConfiguration;
+import org.axonframework.common.configuration.AxonConfiguration;
+import org.axonframework.eventsourcing.configuration.EventSourcingConfigurer;
+import org.axonframework.messaging.commandhandling.gateway.CommandGateway;
+import org.axonframework.messaging.core.MessageTypeResolver;
+import org.axonframework.messaging.core.annotation.AnnotationMessageTypeResolver;
+import org.axonframework.messaging.queryhandling.gateway.QueryGateway;
+import org.axonframework.messaging.tracing.SpanFactory;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.time.Clock;
+import java.util.List;
+
+/**
+ * The composition root — the one place that knows about every module.
+ *
+ * <p>Startup order matters and is deliberate:
+ * <ol>
+ *   <li>infrastructure components are registered (event store connection, tracing, database,
+ *       token store, integration publisher);</li>
+ *   <li>the domain registers its slices;</li>
+ *   <li>Axon starts, which starts the event processors;</li>
+ *   <li>only then are the inbound doors opened — HTTP, then Kafka consumers, then the
+ *       schedule.</li>
+ * </ol>
+ * Accepting traffic before the processors are running would serve reads from a read model
+ * that is not yet catching up.
+ */
+public final class __Name__Application {
+
+    private static final Logger logger = LoggerFactory.getLogger(__Name__Application.class);
+
+    private final __Name__Settings settings;
+    /** The application's clock, in its own time zone, shared by the domain and the schedule. */
+    private final Clock clock;
+    private final JsonMapper jsonMapper = JsonMapper.builder().build();
+
+    private AxonConfiguration axonConfiguration;
+    private __Name__Api api;
+    private __Name__Schedule schedule;
+
+    public __Name__Application(__Name__Settings settings) {
+        this.settings = settings;
+        this.clock = Clock.system(settings.schedule().timeZone());
+    }
+
+    /**
+     * A failed start must end the process. Axon's threads are not daemons, so without the exit a
+     * node whose HTTP port was taken keeps running headless — still claiming event-processor
+     * segments, and so silently taking projection work away from the node that did start.
+     */
+    public static void main(String[] args) {
+        var application = new __Name__Application(__Name__Settings.load());
+        Runtime.getRuntime().addShutdownHook(new Thread(application::stop, "__APP__-shutdown"));
+        try {
+            application.start();
+        } catch (RuntimeException e) {
+            logger.error("Application failed to start; shutting down", e);
+            System.exit(1);
+        }
+    }
+
+    public void start() {
+        axonConfiguration = configurer().start();
+
+        var commandGateway = axonConfiguration.getComponent(CommandGateway.class);
+        var queryGateway = axonConfiguration.getComponent(QueryGateway.class);
+
+        api = new __Name__Api(settings.api(), commandGateway, queryGateway);
+        logger.info("HTTP API listening on port {}", api.start());
+
+        // Inbound Kafka consumers start here, after the HTTP API, one per inbound translation.
+
+        // One Sweep per automation, e.g.
+        // new __Name__Schedule.Sweep("Order Reminder",
+        //         axonConfiguration.getComponent(OrderReminder.class)::sweep)
+        schedule = new __Name__Schedule(settings.schedule(), List.of());
+        schedule.start();
+
+        logger.info("Application started");
+    }
+
+    /**
+     * Assembles the Axon configuration. Exposed separately from {@link #start()} so tests can
+     * build the same configuration and swap individual components.
+     */
+    public EventSourcingConfigurer configurer() {
+        var configurer = EventSourcingConfigurer.create();
+
+        // --- Event store: Axon Server, running with DCB enabled -------------------------
+        configurer.componentRegistry(registry -> registry.registerComponent(
+                AxonServerConfiguration.class,
+                config -> {
+                    var axonServer = new AxonServerConfiguration();
+                    axonServer.setServers(settings.axonServer().servers());
+                    axonServer.setContext(settings.axonServer().context());
+                    return axonServer;
+                }
+        ));
+
+        // --- Message naming --------------------------------------------------------------
+        // Honours @Message on payloads, so an event's stored type name is pinned by annotation
+        // instead of being derived from its Java class name. Without this, the fully qualified
+        // class name of every event becomes part of the event store's permanent contract and
+        // moving a class between packages silently breaks EventCriteria matching against
+        // already-written events. Falls back to class-based naming for anything unannotated.
+        configurer.componentRegistry(registry -> registry.registerComponent(
+                MessageTypeResolver.class,
+                config -> new AnnotationMessageTypeResolver()
+        ));
+
+        // --- Tracing: registering a SpanFactory is the entire opt-in ---------------------
+        // Axon's own enhancers then wrap the command bus, query bus, event store and every
+        // event processor with tracing decorators.
+        configurer.componentRegistry(registry -> registry.registerComponent(
+                SpanFactory.class,
+                config -> OpenTelemetrySpanFactory.usingGlobalOpenTelemetry(__Name__DomainConfiguration.slices())
+        ));
+
+        // --- Read models and tracking tokens --------------------------------------------
+        configurer = PersistenceConfiguration.configure(configurer, settings.database());
+
+        // --- The domain ------------------------------------------------------------------
+        configurer = __Name__DomainConfiguration.configure(configurer, clock);
+
+        // --- Integration: Kafka, and the adapters for the services the model calls -------
+        configurer = IntegrationConfiguration.configure(configurer, settings.integration(), jsonMapper);
+
+        return configurer;
+    }
+
+    public void stop() {
+        // Reverse of startup: stop accepting new work before tearing down what processes it.
+        closeQuietly("Schedule", () -> {
+            if (schedule != null) {
+                schedule.close();
+            }
+        });
+        // Inbound Kafka consumers stop here, before the HTTP API.
+        closeQuietly("HTTP API", () -> {
+            if (api != null) {
+                api.close();
+            }
+        });
+        closeQuietly("Axon configuration", () -> {
+            if (axonConfiguration != null) {
+                axonConfiguration.shutdown();
+            }
+        });
+        logger.info("Application stopped");
+    }
+
+    private static void closeQuietly(String what, Runnable action) {
+        try {
+            action.run();
+        } catch (Exception e) {
+            logger.warn("Failed to shut down {} cleanly", what, e);
+        }
+    }
+}

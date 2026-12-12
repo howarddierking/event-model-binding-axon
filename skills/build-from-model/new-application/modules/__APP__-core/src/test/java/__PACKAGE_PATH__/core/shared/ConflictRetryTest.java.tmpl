@@ -1,0 +1,60 @@
+package __PACKAGE__.core.shared;
+
+import org.axonframework.eventsourcing.eventstore.AppendEventsTransactionRejectedException;
+import org.axonframework.messaging.commandhandling.GenericCommandMessage;
+import org.axonframework.messaging.core.Message;
+import org.axonframework.messaging.core.MessageType;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.concurrent.CompletionException;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/** A command whose append lost a race is decided again once, and nothing else is retried. */
+class ConflictRetryTest {
+
+    private record Command() {
+    }
+
+    private static final class Refused extends DomainRuleViolatedException {
+        Refused() {
+            super("refused", "Refused", RuleViolation.DecidedFrom.HISTORY);
+        }
+    }
+
+    private final ConflictRetry.OnceOnConflict policy = new ConflictRetry.OnceOnConflict();
+    private final Message command = new GenericCommandMessage(new MessageType("test.Command"), new Command());
+
+    @Test
+    void retriesALostAppendStraightAway() {
+        var outcome = policy.defineFor(command, new CompletionException(conflict()), List.of());
+
+        assertThat(outcome.shouldReschedule()).isTrue();
+        assertThat(outcome.rescheduleInterval()).isZero();
+    }
+
+    @Test
+    @SuppressWarnings({"unchecked", "rawtypes"}) // a generic array can only be made raw
+    void doesNotRetryASecondTime() {
+        List<Class<? extends Throwable>[]> previous = List.<Class<? extends Throwable>[]>of(
+                new Class[]{AppendEventsTransactionRejectedException.class});
+
+        assertThat(policy.defineFor(command, conflict(), previous).shouldReschedule()).isFalse();
+    }
+
+    @Test
+    void doesNotRetryARefusal() {
+        assertThat(policy.defineFor(command, new Refused(), List.of()).shouldReschedule()).isFalse();
+    }
+
+    @Test
+    void doesNotRetryAnyOtherFailure() {
+        assertThat(policy.defineFor(command, new IllegalStateException("broken"), List.of()).shouldReschedule())
+                .isFalse();
+    }
+
+    private static AppendEventsTransactionRejectedException conflict() {
+        return new AppendEventsTransactionRejectedException("conflicting events");
+    }
+}

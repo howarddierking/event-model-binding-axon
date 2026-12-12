@@ -1,0 +1,23 @@
+package __PACKAGE__.api;
+
+import org.jspecify.annotations.Nullable;
+
+/**
+ * RFC 9457 "problem details" error body.
+ *
+ * <p>One error shape for the whole API, so the UI has exactly one thing to parse. {@code code}
+ * is the extension field that carries the domain's stable rule identifier — clients branch on
+ * that, never on the human-readable {@code detail}.
+ */
+public record ProblemDetail(
+        String type,
+        String title,
+        int status,
+        @Nullable String detail,
+        @Nullable String code
+) {
+
+    public static ProblemDetail of(int status, String title, @Nullable String detail, @Nullable String code) {
+        return new ProblemDetail("about:blank", title, status, detail, code);
+    }
+}

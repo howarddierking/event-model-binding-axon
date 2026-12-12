@@ -1,0 +1,76 @@
+package __PACKAGE__.core.shared;
+
+import org.axonframework.common.infra.ComponentDescriptor;
+import org.axonframework.eventsourcing.configuration.EventSourcingConfigurer;
+import org.axonframework.eventsourcing.eventstore.AppendEventsTransactionRejectedException;
+import org.axonframework.messaging.core.Message;
+import org.axonframework.messaging.core.retry.AsyncRetryScheduler;
+import org.axonframework.messaging.core.retry.RetryPolicy;
+import org.axonframework.messaging.core.retry.RetryScheduler;
+
+import java.util.List;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * Retries a command once, straight away, when its append lost a race.
+ *
+ * <p>A DCB append is conditional: if another writer stored an event matching the boundary after
+ * this command read it, the event store rejects the append. That rejection isn't the model's
+ * answer, it only says the decision was made on stale facts. Retrying makes the decision again on
+ * the current facts, which gives the model's answer: the losing command sees the winner's event and
+ * refuses with the model's error code. A retry that still conflicts fails, so two writers
+ * can't keep each other going.
+ *
+ * <p>Only the append conflict is retried. A refusal is a decision, and anything else is a failure
+ * a second attempt wouldn't fix.
+ *
+ * <p>The retry is safe with INV-11: the first attempt's effects are undone when its append fails
+ * (a handler that made one registers its undo on the processing context), before the second attempt
+ * makes its own.
+ */
+public final class ConflictRetry {
+
+    /** Registers the retry scheduler, which Axon applies to the command bus when one is present. */
+    public static EventSourcingConfigurer configure(EventSourcingConfigurer configurer) {
+        return configurer.componentRegistry(registry -> registry.registerComponent(
+                RetryScheduler.class, c -> new AsyncRetryScheduler(new OnceOnConflict(), executor())));
+    }
+
+    private static ScheduledExecutorService executor() {
+        return Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform()
+                .name("command-conflict-retry")
+                .daemon(true)
+                .factory());
+    }
+
+    static final class OnceOnConflict implements RetryPolicy {
+
+        @Override
+        public Outcome defineFor(Message message, Throwable failure, List<Class<? extends Throwable>[]> previousFailures) {
+            if (previousFailures.isEmpty() && isConflict(failure)) {
+                return Outcome.rescheduleIn(0, TimeUnit.MILLISECONDS);
+            }
+            return Outcome.doNotReschedule();
+        }
+
+        private static boolean isConflict(Throwable failure) {
+            for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+                if (cause instanceof AppendEventsTransactionRejectedException) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        @Override
+        public void describeTo(ComponentDescriptor descriptor) {
+            descriptor.describeProperty("attempts", 2);
+            descriptor.describeProperty("retries", AppendEventsTransactionRejectedException.class.getSimpleName());
+        }
+    }
+
+    private ConflictRetry() {
+    }
+}

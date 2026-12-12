@@ -1,0 +1,16 @@
+package __PACKAGE__.api;
+
+import java.util.List;
+
+/**
+ * @param port           HTTP port for the Javalin server
+ * @param allowedOrigins browser origins permitted by CORS. The Vite dev server runs on a
+ *                       different origin than the API, so local development needs this;
+ *                       a deployment serving the built UI from the same origin does not.
+ */
+public record ApiSettings(int port, List<String> allowedOrigins) {
+
+    public static ApiSettings defaults() {
+        return new ApiSettings(7070, List.of("http://localhost:5173"));
+    }
+}

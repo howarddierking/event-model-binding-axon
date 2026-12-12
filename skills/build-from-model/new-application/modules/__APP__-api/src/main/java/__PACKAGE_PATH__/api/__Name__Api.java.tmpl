@@ -1,0 +1,140 @@
+package __PACKAGE__.api;
+
+import __PACKAGE__.core.shared.DomainRuleViolatedException;
+import __PACKAGE__.core.shared.RuleViolation;
+import io.javalin.Javalin;
+import io.javalin.config.RoutesConfig;
+import io.javalin.http.HttpResponseException;
+import io.javalin.json.JavalinJackson3;
+import org.axonframework.messaging.commandhandling.gateway.CommandGateway;
+import org.axonframework.messaging.queryhandling.gateway.QueryGateway;
+import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.util.Map;
+
+/**
+ * Builds the HTTP layer.
+ *
+ * <p>The API talks to the domain only through the command and query gateways. It holds no
+ * repositories, no {@code DataSource} and no direct reference to a projection — which is what
+ * keeps the read model free to change shape without breaking the wire contract.
+ *
+ * <p>Javalin does not appear in this class's public signature, so swapping the HTTP server
+ * would not ripple into the composition root.
+ */
+public final class __Name__Api implements AutoCloseable {
+
+    private static final Logger logger = LoggerFactory.getLogger(__Name__Api.class);
+
+    private final ApiSettings settings;
+    private final CommandGateway commandGateway;
+    private final QueryGateway queryGateway;
+
+    private Javalin javalin;
+
+    public __Name__Api(ApiSettings settings, CommandGateway commandGateway, QueryGateway queryGateway) {
+        this.settings = settings;
+        this.commandGateway = commandGateway;
+        this.queryGateway = queryGateway;
+    }
+
+    /** Starts the HTTP server and returns the port it bound to. */
+    public int start() {
+        javalin = build();
+        javalin.start(settings.port());
+        return javalin.port();
+    }
+
+    @Override
+    public void close() {
+        if (javalin != null) {
+            javalin.stop();
+            javalin = null;
+        }
+    }
+
+    private Javalin build() {
+        return Javalin.create(config -> {
+            // Jackson 3, the same JSON stack Axon serialises events with.
+            config.jsonMapper(new JavalinJackson3());
+
+            config.bundledPlugins.enableCors(cors -> cors.addRule(rule -> {
+                settings.allowedOrigins().forEach(rule::allowHost);
+            }));
+
+            registerRoutes(config.routes);
+            registerErrorHandling(config.routes);
+        });
+    }
+
+    private void registerRoutes(RoutesConfig routes) {
+        routes.get("/health", ctx -> ctx.json(Map.of("status", "UP")));
+
+        // One line per slice that has an HTTP surface, e.g.
+        // new OrderRoutes(commandGateway, queryGateway).register(routes);
+    }
+
+    /**
+     * Turns every failure into one RFC 9457 document.
+     *
+     * <p>Axon wraps handler failures — in a {@code CommandExecutionException}, again in a
+     * {@code CompletionException} when a future is joined, and, because commands are routed
+     * through Axon Server, with the original exception type erased entirely. So the failure is
+     * never the type that was thrown. {@link DomainRuleViolatedException#violationOf} handles both
+     * the local and the across-the-wire shape; without it every rejected business rule would
+     * surface as a 500.
+     */
+    private void registerErrorHandling(RoutesConfig routes) {
+        routes.exception(Exception.class, (exception, ctx) -> {
+            if (exception instanceof HttpResponseException http) {
+                ctx.status(http.getStatus())
+                   .json(ProblemDetail.of(http.getStatus(), http.getMessage(), null, null));
+                return;
+            }
+
+            BadRequestException badRequest = findCause(exception, BadRequestException.class);
+            if (badRequest != null) {
+                ctx.status(400).json(ProblemDetail.of(400, "Bad Request", badRequest.getMessage(), badRequest.code()));
+                return;
+            }
+
+            RuleViolation violation = DomainRuleViolatedException.violationOf(exception);
+            if (violation != null) {
+                // 409: the request was well-formed but conflicts with the current state of the
+                // system — exactly what a DCB consistency check rejects. 422: the request alone
+                // breaks the rule, and would be refused whatever had happened before. 402: a
+                // service outside the system refused it, as when a card is declined.
+                int status = switch (violation.decidedFrom()) {
+                    case HISTORY -> 409;
+                    case REQUEST -> 422;
+                    case SERVICE -> 402;
+                };
+                String title = switch (status) {
+                    case 409 -> "Conflict";
+                    case 402 -> "Payment Required";
+                    default -> "Unprocessable Content";
+                };
+                ctx.status(status)
+                   .json(ProblemDetail.of(status, title, violation.message(), violation.code()));
+                return;
+            }
+
+            logger.error("Unhandled failure processing {} {}", ctx.method(), ctx.path(), exception);
+            ctx.status(500).json(ProblemDetail.of(500, "Internal Server Error", null, null));
+        });
+    }
+
+    private static <T extends Throwable> @Nullable T findCause(Throwable thrown, Class<T> type) {
+        for (Throwable current = thrown; current != null; current = current.getCause()) {
+            if (type.isInstance(current)) {
+                return type.cast(current);
+            }
+            if (current.getCause() == current) {
+                break;
+            }
+        }
+        return null;
+    }
+}

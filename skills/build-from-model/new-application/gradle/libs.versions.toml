@@ -1,0 +1,91 @@
+[versions]
+# --- Core platform ---------------------------------------------------------
+java = "25"
+
+# Axon Framework 5 core is Apache-2.0 (org.axonframework).
+axon = "5.3.1"
+# The Axon Server connector moved to io.axoniq.framework in 5.2 and is licensed
+# under the AxonIQ Terms of Service. See the licensing note in README.md.
+axoniq = "5.3.1"
+
+# --- API layer -------------------------------------------------------------
+javalin = "7.2.3"
+# Jackson 3 (group `tools.jackson`), not the 2.x line. Axon 5.3's default Converter is
+# JacksonConverter, which is Jackson 3 — using anything else would put two JSON stacks in
+# the process and let events and API payloads drift apart.
+jackson = "3.2.2"
+
+# --- Persistence -----------------------------------------------------------
+postgresql = "42.7.13"
+hikari = "7.1.0"
+flyway = "13.3.0"
+
+# --- Integration -----------------------------------------------------------
+kafka = "4.3.1"
+
+# --- Observability ---------------------------------------------------------
+otel = "1.65.0"
+otelInstrumentation = "2.30.0"
+
+# --- Supporting ------------------------------------------------------------
+slf4j = "2.0.18"
+logback = "1.6.3"
+jspecify = "1.0.1"
+protobuf = "4.35.1"
+jakartaAnnotation = "3.0.0"
+
+# --- Test ------------------------------------------------------------------
+junit = "5.14.4"
+assertj = "3.27.7"
+awaitility = "4.3.0"
+
+[libraries]
+# --- Axon Framework (Apache-2.0) ------------------------------------------
+axon-bom = { module = "org.axonframework:axon-framework-bom", version.ref = "axon" }
+axon-messaging = { module = "org.axonframework:axon-messaging" }
+axon-modelling = { module = "org.axonframework:axon-modelling" }
+axon-eventsourcing = { module = "org.axonframework:axon-eventsourcing" }
+axon-test = { module = "org.axonframework:axon-test" }
+
+# --- Axon Server connector (AxonIQ Terms of Service) ----------------------
+axoniq-server-connector = { module = "io.axoniq.framework:axon-server-connector", version.ref = "axoniq" }
+
+# --- API ------------------------------------------------------------------
+javalin = { module = "io.javalin:javalin", version.ref = "javalin" }
+jackson-bom = { module = "tools.jackson:jackson-bom", version.ref = "jackson" }
+jackson-databind = { module = "tools.jackson.core:jackson-databind" }
+
+# --- Persistence ----------------------------------------------------------
+postgresql = { module = "org.postgresql:postgresql", version.ref = "postgresql" }
+hikari = { module = "com.zaxxer:HikariCP", version.ref = "hikari" }
+flyway-core = { module = "org.flywaydb:flyway-core", version.ref = "flyway" }
+flyway-postgresql = { module = "org.flywaydb:flyway-database-postgresql", version.ref = "flyway" }
+
+# --- Integration ----------------------------------------------------------
+kafka-clients = { module = "org.apache.kafka:kafka-clients", version.ref = "kafka" }
+
+# --- Observability --------------------------------------------------------
+otel-bom = { module = "io.opentelemetry:opentelemetry-bom", version.ref = "otel" }
+otel-api = { module = "io.opentelemetry:opentelemetry-api" }
+otel-context = { module = "io.opentelemetry:opentelemetry-context" }
+otel-sdk-trace = { module = "io.opentelemetry:opentelemetry-sdk-trace" }
+otel-sdk-testing = { module = "io.opentelemetry:opentelemetry-sdk-testing" }
+otel-sdk-autoconfigure-spi = { module = "io.opentelemetry:opentelemetry-sdk-extension-autoconfigure-spi" }
+otel-javaagent = { module = "io.opentelemetry.javaagent:opentelemetry-javaagent", version.ref = "otelInstrumentation" }
+
+# --- Supporting -----------------------------------------------------------
+slf4j-api = { module = "org.slf4j:slf4j-api", version.ref = "slf4j" }
+logback-classic = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
+jspecify = { module = "org.jspecify:jspecify", version.ref = "jspecify" }
+protobuf-java = { module = "com.google.protobuf:protobuf-java", version.ref = "protobuf" }
+jakarta-annotation = { module = "jakarta.annotation:jakarta.annotation-api", version.ref = "jakartaAnnotation" }
+
+# --- Test -----------------------------------------------------------------
+junit-bom = { module = "org.junit:junit-bom", version.ref = "junit" }
+junit-jupiter = { module = "org.junit.jupiter:junit-jupiter" }
+junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher" }
+assertj = { module = "org.assertj:assertj-core", version.ref = "assertj" }
+awaitility = { module = "org.awaitility:awaitility", version.ref = "awaitility" }
+
+[bundles]
+axon-core = ["axon-messaging", "axon-modelling", "axon-eventsourcing"]

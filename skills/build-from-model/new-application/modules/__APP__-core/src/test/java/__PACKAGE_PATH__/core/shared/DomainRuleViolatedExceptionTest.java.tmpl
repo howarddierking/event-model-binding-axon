@@ -1,0 +1,48 @@
+package __PACKAGE__.core.shared;
+
+import org.axonframework.messaging.commandhandling.CommandExecutionException;
+import org.junit.jupiter.api.Test;
+
+import java.util.concurrent.CompletionException;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * A refusal is recognised however it arrives: still its own type when thrown in this process, or
+ * as the details of a handler failure that crossed the command or query bus (INV-5).
+ */
+class DomainRuleViolatedExceptionTest {
+
+    private static final class Refused extends DomainRuleViolatedException {
+        Refused() {
+            super("already-done", "It is already done", RuleViolation.DecidedFrom.HISTORY);
+        }
+    }
+
+    @Test
+    void findsARefusalThrownInThisProcessThroughItsWrappers() {
+        var violation = DomainRuleViolatedException.violationOf(new CompletionException(new Refused()));
+
+        assertThat(violation).isEqualTo(
+                new RuleViolation("already-done", "It is already done", RuleViolation.DecidedFrom.HISTORY));
+    }
+
+    @Test
+    void findsARefusalThatCameBackAcrossTheBus() {
+        var remote = new CommandExecutionException("wrapped by the bus", null,
+                new RuleViolation("already-done", "It is already done", RuleViolation.DecidedFrom.REQUEST));
+
+        var violation = DomainRuleViolatedException.violationOf(new CompletionException(remote));
+
+        assertThat(violation).isNotNull();
+        assertThat(violation.code()).isEqualTo("already-done");
+        assertThat(violation.decidedFrom()).isEqualTo(RuleViolation.DecidedFrom.REQUEST);
+    }
+
+    @Test
+    void anythingElseIsNotARefusal() {
+        assertThat(DomainRuleViolatedException.violationOf(new IllegalStateException("broken"))).isNull();
+        assertThat(DomainRuleViolatedException.violationOf(
+                new CommandExecutionException("no details", new IllegalStateException("broken")))).isNull();
+    }
+}

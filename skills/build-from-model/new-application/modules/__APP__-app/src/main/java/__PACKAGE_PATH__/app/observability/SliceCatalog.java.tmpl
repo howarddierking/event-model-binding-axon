@@ -1,0 +1,56 @@
+package __PACKAGE__.app.observability;
+
+import __PACKAGE__.core.shared.ModelSlice;
+import io.opentelemetry.api.common.AttributeKey;
+import io.opentelemetry.api.trace.Span;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+/**
+ * Answers "which slice is this?" for the span factory, from the slices the domain declares.
+ *
+ * <p>A slice's work is recognised by what starts it: a command or query it handles, or an event
+ * processor that runs its handlers. Both are looked up here, so the span factory can name the root
+ * of that work after the slice (INV-10) and carry the model's names as attributes (INV-7).
+ */
+final class SliceCatalog {
+
+    static final AttributeKey<String> SLICE_ID = AttributeKey.stringKey("model.slice.id");
+    static final AttributeKey<String> SLICE_NAME = AttributeKey.stringKey("model.slice.name");
+
+    private final Map<Class<?>, ModelSlice> byMessage = new HashMap<>();
+    private final Map<String, ModelSlice> byProcessor = new HashMap<>();
+
+    SliceCatalog(List<ModelSlice> slices) {
+        for (ModelSlice slice : slices) {
+            slice.messages().forEach(type -> putOnce(byMessage, type, slice));
+            slice.processors().forEach(processor -> putOnce(byProcessor, processor, slice));
+        }
+    }
+
+    Optional<ModelSlice> forMessage(Class<?> payloadType) {
+        return Optional.ofNullable(byMessage.get(payloadType));
+    }
+
+    Optional<ModelSlice> forProcessor(String processorName) {
+        return Optional.ofNullable(byProcessor.get(processorName));
+    }
+
+    /** Makes {@code span} the slice's span: named for the slice, carrying its model id and name. */
+    static void name(Span span, ModelSlice slice) {
+        span.updateName(slice.name());
+        span.setAttribute(SLICE_ID, slice.id());
+        span.setAttribute(SLICE_NAME, slice.name());
+    }
+
+    private static <K> void putOnce(Map<K, ModelSlice> index, K key, ModelSlice slice) {
+        ModelSlice previous = index.putIfAbsent(key, slice);
+        if (previous != null && !previous.equals(slice)) {
+            throw new IllegalStateException(
+                    key + " is claimed by both " + previous.id() + " and " + slice.id());
+        }
+    }
+}

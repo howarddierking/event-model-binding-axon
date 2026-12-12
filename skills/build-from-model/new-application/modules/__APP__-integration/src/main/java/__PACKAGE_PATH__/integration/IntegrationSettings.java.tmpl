@@ -1,0 +1,14 @@
+package __PACKAGE__.integration;
+
+/**
+ * Kafka connection settings. Locally this points at Redpanda, which speaks the Kafka protocol —
+ * nothing in this module knows or cares which broker implementation is behind it.
+ *
+ * @param consumerGroupId the group the inbound consumers join, so offsets survive a restart
+ */
+public record IntegrationSettings(String bootstrapServers, String consumerGroupId) {
+
+    public static IntegrationSettings defaults() {
+        return new IntegrationSettings("localhost:19092", "__APP__-app");
+    }
+}

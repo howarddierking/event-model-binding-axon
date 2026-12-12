@@ -1,0 +1,30 @@
+package __PACKAGE__.core.shared;
+
+/**
+ * The machine-readable half of a refused command or query.
+ *
+ * <p>This record is what travels as an Axon exception {@code details} payload, so it survives
+ * the trip across the command or query bus intact — unlike the exception type and its message,
+ * which do not. Delivery adapters build their error responses from this rather than from
+ * exception text.
+ *
+ * @param code        stable rule identifier clients branch on — the model's error code verbatim,
+ *                    e.g. {@code already-registered}
+ * @param message     human-readable explanation, safe to show to a user
+ * @param decidedFrom what the refusal was decided from, which is what tells a caller whether to
+ *                    fix the request or to accept that someone else got there first
+ */
+public record RuleViolation(String code, String message, DecidedFrom decidedFrom) {
+
+    public enum DecidedFrom {
+        /** The request alone breaks the rule. The same request is refused whatever has happened. */
+        REQUEST,
+        /** Past events make the request unacceptable. The same request might have succeeded earlier. */
+        HISTORY,
+        /**
+         * A service outside the system refused it, as when a payment service declines a card. Neither
+         * the request nor the history is at fault, and the same request may succeed another time.
+         */
+        SERVICE
+    }
+}

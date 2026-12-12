@@ -1,0 +1,24 @@
+# Defaults describe the local docker-compose stack in local/docker-compose.yml.
+# Every value can be overridden by the environment variable named in __Name__Settings,
+# so a deployment never needs a rebuild.
+
+axon.server.servers=localhost:8124
+axon.server.context=default
+
+database.url=jdbc:postgresql://localhost:5432/__APP__
+database.username=__APP__
+database.password=__APP__
+database.pool-size=10
+
+api.port=7070
+api.allowed-origins=http://localhost:5173
+
+kafka.bootstrap-servers=localhost:19092
+# The group the inbound consumers join, so their offsets survive a restart.
+kafka.consumer-group=__APP__-app
+
+# The application's own time zone: the one clock the domain and the schedule share says which day
+# it is here.
+app.time-zone=UTC
+# How often each automation sweeps (ISO-8601 duration).
+automation.sweep-interval=PT5S

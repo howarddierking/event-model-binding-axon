@@ -68,7 +68,86 @@ go install github.com/howarddierking/event-model-binding-axon/cmd/emb-axon@lates
 Both must be on `PATH`, or `emb-axon` in the project's `.emb/bin`. `emb version` and
 `emb-axon version` name the protocol each speaks; they must match.
 
-The skill comes from installing this repository as a Claude Code plugin.
+The `build-from-model` skill comes from installing this repository as a Claude Code plugin, from
+the [mermaid-event-model](https://github.com/howarddierking/mermaid-event-model) marketplace:
+
+```bash
+claude plugin marketplace add howarddierking/mermaid-event-model
+claude plugin install event-model-binding-axon@mermaid-event-model
+```
+
+## Starting from an empty directory
+
+You need JDK 25, Docker, bun (or Node.js) for the UI, Claude Code, and `emb` and `emb-axon`
+[installed](#installing).
+
+**1. Install the plugins:** the modeling skills, and this binding's build skill.
+
+```bash
+claude plugin marketplace add howarddierking/mermaid-event-model
+claude plugin install mermaid-event-model@mermaid-event-model
+claude plugin install event-model-binding-axon@mermaid-event-model
+```
+
+**2. Make the directory.**
+
+```bash
+mkdir library && cd library
+git init
+claude
+```
+
+**3. Model the system.** In Claude Code, with the mermaid-event-model skills:
+
+| Step | Skill |
+|------|-------|
+| Write the model, and `model-viewer.html` to see it. This starts from the hotel example: change it from there | `/mermaid-event-model:create-event-model model.md` |
+| Add or change flows from a description | `/mermaid-event-model:event-model model.md <what the system does>` |
+| Check every field shown comes from somewhere | `/mermaid-event-model:validate-completeness model.md` |
+| Group the model into slices | `/mermaid-event-model:add-slices model.md` |
+| Write a spec per slice, in `model-slices/` | `/mermaid-event-model:spec-slices model.md` |
+| Describe each slice, and add its tests | edit each spec's Description; `/mermaid-event-model:add-tests <slice> <behaviour>` |
+
+To see the model, serve the directory and open the viewer:
+
+```bash
+python3 -m http.server 8000     # then http://localhost:8000/model-viewer.html
+```
+
+A slice is built from its spec, so the Description and the tests are the specification: what
+they don't say, the build asks about rather than guesses.
+
+**4. Build the application.**
+
+```
+/event-model-binding-axon:build-from-model
+```
+
+There's no `emb.yaml` yet, so its first run starts the application. It asks for the
+application's name, its Java package and the events' namespace, and writes `emb.yaml` and the
+skeleton: the Gradle build and its modules under `modules/` (core, persistence, api,
+integration, app, and an OpenTelemetry extension), a React UI shell in `ui/`,
+`local/docker-compose.yml`, a README, and `docs/` (the logical spec and the application's
+recipe). Then it builds every slice in the model, its tests too, and takes a snapshot once
+`emb check` and `./gradlew build` pass. It stops to ask wherever the model doesn't say enough,
+and writes those questions in `docs/model-questions.md`.
+
+**5. Run it.**
+
+```bash
+docker compose -f local/docker-compose.yml up -d
+./gradlew :<name>-app:run
+cd ui && bun install && bun run dev      # in another terminal
+```
+
+The UI is at http://localhost:5173, the API at http://localhost:7070, and traces in the Aspire
+dashboard at http://localhost:18888. The new application's README lists the rest.
+
+**6. Iterate.** Change the model with the modeling skills, then run
+`/event-model-binding-axon:build-from-model` again. It diffs the model against the last
+snapshot, regenerates what the model fixes, rewrites what the change touches, and asks before
+anything that would change events already stored. `emb diff`, `emb generate`, `emb check` and
+`emb snapshot` also work on their own, from the directory with `emb.yaml`.
 
 ## Releasing
 
@@ -136,7 +215,8 @@ cmd/emb-axon/       the binding's program, which emb runs
 internal/gen/       the Java the model fixes: events, tags, commands, boundaries, rows, ports
 internal/conform/   emb check: the Java against the model
 internal/config/    this binding's keys in emb.yaml
-skills/             build-from-model, the skill that runs the loop
+internal/newapp/    instantiates the new-application template; its tests build the result
+skills/             build-from-model, the skill that runs the loop, and its new-application template
 .claude-plugin/     the plugin manifest
 docs/               what is generated and what is written
 testdata/hotel/     the hotel model, the binding's reference model
@@ -146,6 +226,14 @@ testdata/hotel/     the hotel model, the binding's reference model
 
 ```bash
 go test ./...
+```
+
+`go test ./...` stays fast and offline. To check that the skill's new-application template makes
+an application that builds (it instantiates the template, adds the hotel model, runs
+`emb generate` and `./gradlew build`; it needs JDK 25, and the network the first time):
+
+```bash
+EMB_AXON_BUILD_NEW_APP=1 go test ./internal/newapp -run TestTheNewApplicationBuilds -v -timeout 30m
 ```
 
 `go.mod` requires a released event-model-cli. To work on both at once, use a Go workspace in

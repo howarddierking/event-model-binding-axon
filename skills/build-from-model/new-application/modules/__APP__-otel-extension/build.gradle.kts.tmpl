@@ -1,0 +1,16 @@
+/*
+ * An extension for the OpenTelemetry java agent, not a library the application calls.
+ *
+ * The agent owns the OpenTelemetry SDK and loads this jar into its own classloader (see
+ * `-Dotel.javaagent.extensions` in __APP__-app), so the SDK types are compileOnly: the agent
+ * supplies them at runtime, at the version it bundles.
+ */
+dependencies {
+    compileOnly(platform(libs.otel.bom))
+    compileOnly(libs.otel.sdk.trace)
+    compileOnly(libs.otel.sdk.autoconfigure.spi)
+
+    testImplementation(platform(libs.otel.bom))
+    testImplementation(libs.otel.sdk.trace)
+    testImplementation(libs.otel.sdk.autoconfigure.spi)
+}

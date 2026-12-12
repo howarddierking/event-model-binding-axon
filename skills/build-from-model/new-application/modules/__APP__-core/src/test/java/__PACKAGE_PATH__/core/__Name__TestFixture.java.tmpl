@@ -1,0 +1,28 @@
+package __PACKAGE__.core;
+
+import __PACKAGE__.core.shared.ConflictRetry;
+import org.axonframework.eventsourcing.configuration.EventSourcingConfigurer;
+import org.axonframework.test.fixture.AxonTestFixture;
+
+import java.util.function.UnaryOperator;
+
+/**
+ * Builds a fixture around a single slice, backed by Axon's in-memory event store.
+ *
+ * <p>Slice tests need no Docker and no Axon Server: the DCB consistency rules are enforced by
+ * the framework's event-store contract, which the in-memory engine implements too. That is
+ * what keeps these tests fast enough to run on every save.
+ *
+ * <p>The fixture includes {@link ConflictRetry}, as the application does, so a test of a race sees
+ * the model's answer rather than the event store's rejection.
+ */
+public final class __Name__TestFixture {
+
+    public static AxonTestFixture slice(UnaryOperator<EventSourcingConfigurer> sliceConfiguration) {
+        // Every slice runs on the same command bus as in production, retry included.
+        return AxonTestFixture.with(sliceConfiguration.apply(ConflictRetry.configure(EventSourcingConfigurer.create())));
+    }
+
+    private __Name__TestFixture() {
+    }
+}

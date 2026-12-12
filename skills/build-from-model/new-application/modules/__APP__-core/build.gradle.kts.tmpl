@@ -1,0 +1,25 @@
+/*
+ * The domain. Vertical slices built on Axon Framework 5 with Dynamic
+ * Consistency Boundaries.
+ *
+ * ARCHITECTURAL RULE: this module must never depend on HTTP, Kafka, JDBC or any
+ * other delivery/infrastructure technology. It declares *ports* (interfaces) for
+ * anything it needs from the outside world; adapters live in __APP__-persistence,
+ * __APP__-api and __APP__-integration.
+ */
+dependencies {
+    api(platform(libs.axon.bom))
+    api(libs.bundles.axon.core)
+
+    implementation(libs.jakarta.annotation)
+
+    testImplementation(libs.axon.test)
+    testImplementation(libs.awaitility)
+}
+
+// emb writes the Java the model fixes here, and replaces it on every run. See emb.yaml.
+sourceSets {
+    main {
+        java.srcDir("src/generated/java")
+    }
+}

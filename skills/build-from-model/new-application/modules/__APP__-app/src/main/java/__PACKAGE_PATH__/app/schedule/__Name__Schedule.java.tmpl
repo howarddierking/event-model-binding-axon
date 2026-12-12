@@ -1,0 +1,75 @@
+package __PACKAGE__.app.schedule;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.util.List;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.function.IntSupplier;
+
+/**
+ * What runs on time rather than in response to a message.
+ *
+ * <p><strong>The automations' sweeps</strong> run every {@code sweepInterval}, from startup. Each
+ * reads its read models and issues commands for whatever is due; the commands decide from the
+ * events, so a sweep that acts on a stale read model does no harm. There are none until the first
+ * Automation slice is built: the composition root passes one {@link Sweep} per automation.
+ *
+ * <p>A Translation whose external event is a tick of time (a daily or weekly clock) is also started
+ * here, on the same executor, when the model has one.
+ *
+ * <p>All run on one thread, so two sweeps never race each other. A failure is logged and the
+ * schedule carries on: a scheduled task that throws is otherwise cancelled silently, and the
+ * automation would quietly stop.
+ */
+public final class __Name__Schedule implements AutoCloseable {
+
+    private static final Logger logger = LoggerFactory.getLogger(__Name__Schedule.class);
+
+    private final ScheduleSettings settings;
+    private final List<Sweep> sweeps;
+    private final ScheduledExecutorService executor =
+            Executors.newSingleThreadScheduledExecutor(runnable -> new Thread(runnable, "__APP__-schedule"));
+
+    /**
+     * One automation's sweep: its model name, for the log, and the sweep itself, returning how many
+     * commands it issued.
+     */
+    public record Sweep(String automation, IntSupplier sweep) {
+    }
+
+    public __Name__Schedule(ScheduleSettings settings, List<Sweep> sweeps) {
+        this.settings = settings;
+        this.sweeps = List.copyOf(sweeps);
+    }
+
+    public void start() {
+        if (!sweeps.isEmpty()) {
+            executor.scheduleWithFixedDelay(this::sweepAll,
+                    0, settings.sweepInterval().toMillis(), TimeUnit.MILLISECONDS);
+        }
+        logger.info("{} automation sweeps every {}, in {}",
+                    sweeps.size(), settings.sweepInterval(), settings.timeZone());
+    }
+
+    /** Each sweep fails on its own: one automation in trouble doesn't stop the others. */
+    private void sweepAll() {
+        for (Sweep sweep : sweeps) {
+            try {
+                int issued = sweep.sweep().getAsInt();
+                if (issued > 0) {
+                    logger.info("{} issued {} command(s)", sweep.automation(), issued);
+                }
+            } catch (RuntimeException e) {
+                logger.error("{} sweep failed", sweep.automation(), e);
+            }
+        }
+    }
+
+    @Override
+    public void close() {
+        executor.shutdownNow();
+    }
+}

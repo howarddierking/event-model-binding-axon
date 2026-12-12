@@ -1,0 +1,22 @@
+<configuration>
+
+    <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <!-- trace_id/span_id are injected by the OpenTelemetry java agent's MDC
+                 instrumentation, so a log line can be traced back to the span that wrote it. -->
+            <pattern>%d{HH:mm:ss.SSS} %-5level [%thread] %logger{36} [%X{trace_id:-}] - %msg%n</pattern>
+        </encoder>
+    </appender>
+
+    <root level="INFO">
+        <appender-ref ref="CONSOLE"/>
+    </root>
+
+    <logger name="__PACKAGE__" level="DEBUG"/>
+
+    <!-- Axon Server's connector is chatty about reconnection attempts while the stack boots. -->
+    <logger name="io.axoniq" level="WARN"/>
+    <logger name="org.apache.kafka" level="WARN"/>
+    <logger name="com.zaxxer.hikari" level="WARN"/>
+
+</configuration>

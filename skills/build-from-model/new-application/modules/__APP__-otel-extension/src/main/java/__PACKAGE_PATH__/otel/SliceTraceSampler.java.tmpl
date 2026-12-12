@@ -1,0 +1,61 @@
+package __PACKAGE__.otel;
+
+import io.opentelemetry.api.common.AttributeKey;
+import io.opentelemetry.api.common.Attributes;
+import io.opentelemetry.api.trace.Span;
+import io.opentelemetry.api.trace.SpanKind;
+import io.opentelemetry.context.Context;
+import io.opentelemetry.sdk.trace.data.LinkData;
+import io.opentelemetry.sdk.trace.samplers.Sampler;
+import io.opentelemetry.sdk.trace.samplers.SamplingResult;
+
+import java.util.List;
+import java.util.Set;
+
+/**
+ * Keeps only traces that a slice started (INV-10), and defers every other decision to the sampler
+ * it wraps.
+ *
+ * <p>A slice's work always has a root that is not an outgoing call: an incoming request, or an
+ * event processor's batch. So a <em>root</em> span that is itself an outgoing call — a
+ * {@link SpanKind#CLIENT} span with no parent — was made outside any slice. In this system that is
+ * the event processors polling and extending their tokens, connection housekeeping, schema
+ * migration at startup, and the event store's control traffic: hundreds of one-span traces a minute
+ * that bury the slices. The same call made <em>inside</em> a slice has a parent, so it is kept.
+ *
+ * <p>Health checks are dropped for the same reason: they are requests, but no slice serves them.
+ */
+final class SliceTraceSampler implements Sampler {
+
+    private static final AttributeKey<String> URL_PATH = AttributeKey.stringKey("url.path");
+    private static final Set<String> PATHS_NO_SLICE_SERVES = Set.of("/health");
+
+    private final Sampler delegate;
+
+    SliceTraceSampler(Sampler delegate) {
+        this.delegate = delegate;
+    }
+
+    @Override
+    public SamplingResult shouldSample(Context parentContext, String traceId, String name, SpanKind spanKind,
+                                       Attributes attributes, List<LinkData> parentLinks) {
+        boolean root = !Span.fromContext(parentContext).getSpanContext().isValid();
+        if (root && startsNoSlice(spanKind, attributes)) {
+            return SamplingResult.drop();
+        }
+        return delegate.shouldSample(parentContext, traceId, name, spanKind, attributes, parentLinks);
+    }
+
+    private static boolean startsNoSlice(SpanKind spanKind, Attributes attributes) {
+        if (spanKind == SpanKind.CLIENT) {
+            return true;
+        }
+        String path = attributes.get(URL_PATH);
+        return spanKind == SpanKind.SERVER && path != null && PATHS_NO_SLICE_SERVES.contains(path);
+    }
+
+    @Override
+    public String getDescription() {
+        return "SliceTraceSampler{" + delegate.getDescription() + "}";
+    }
+}

@@ -1,0 +1,22 @@
+rootProject.name = "__APP__"
+
+dependencyResolutionManagement {
+    repositories {
+        mavenCentral()
+    }
+}
+
+include(
+    ":__APP__-core",
+    ":__APP__-persistence",
+    ":__APP__-api",
+    ":__APP__-integration",
+    ":__APP__-app",
+    ":__APP__-otel-extension",
+)
+
+// Keep the JVM modules under modules/ so the repository root stays readable
+// alongside ui/, local/ and docs/.
+for (project in rootProject.children) {
+    project.projectDir = file("modules/${project.name}")
+}

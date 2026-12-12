@@ -1,0 +1,58 @@
+package __PACKAGE__.api;
+
+import org.jspecify.annotations.Nullable;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
+import java.util.UUID;
+
+/**
+ * Shape checks for request fields, shared by the routes. Each turns an absent or unparseable value
+ * into a {@link BadRequestException} that names the field, so a malformed request is a 400 with a
+ * message rather than a command's own guard failing as a 500 (INV-2).
+ */
+public final class Fields {
+
+    public static String text(@Nullable String value, String field) {
+        if (value == null || value.isBlank()) {
+            throw new BadRequestException(field + " is required");
+        }
+        return value.trim();
+    }
+
+    public static int number(@Nullable Integer value, String field) {
+        if (value == null) {
+            throw new BadRequestException(field + " is required");
+        }
+        return value;
+    }
+
+    public static BigDecimal amount(@Nullable BigDecimal value, String field) {
+        if (value == null) {
+            throw new BadRequestException(field + " is required");
+        }
+        return value;
+    }
+
+    public static LocalDate date(@Nullable String value, String field) {
+        String text = text(value, field);
+        try {
+            return LocalDate.parse(text);
+        } catch (DateTimeParseException e) {
+            throw new BadRequestException(field + " must be a date in the form YYYY-MM-DD");
+        }
+    }
+
+    public static UUID uuid(@Nullable String value, String field) {
+        String text = text(value, field);
+        try {
+            return UUID.fromString(text);
+        } catch (IllegalArgumentException e) {
+            throw new BadRequestException(field + " must be an id like 3f2c9e1a-…");
+        }
+    }
+
+    private Fields() {
+    }
+}

@@ -1,0 +1,71 @@
+package __PACKAGE__.otel;
+
+import io.opentelemetry.api.common.Attributes;
+import io.opentelemetry.api.trace.Span;
+import io.opentelemetry.api.trace.SpanContext;
+import io.opentelemetry.api.trace.SpanKind;
+import io.opentelemetry.api.trace.TraceFlags;
+import io.opentelemetry.api.trace.TraceState;
+import io.opentelemetry.context.Context;
+import io.opentelemetry.sdk.trace.samplers.Sampler;
+import io.opentelemetry.sdk.trace.samplers.SamplingDecision;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class SliceTraceSamplerTest {
+
+    private static final String TRACE_ID = "0af7651916cd43dd8448eb211c80319c";
+
+    private final Sampler sampler = new SliceTraceSampler(Sampler.alwaysOn());
+
+    @Test
+    void dropsAnOutgoingCallThatNoSliceMade() {
+        assertThat(decide(Context.root(), SpanKind.CLIENT, Attributes.empty()))
+                .isEqualTo(SamplingDecision.DROP);
+    }
+
+    @Test
+    void keepsTheSameCallWhenASliceMadeIt() {
+        assertThat(decide(insideASlice(), SpanKind.CLIENT, Attributes.empty()))
+                .isEqualTo(SamplingDecision.RECORD_AND_SAMPLE);
+    }
+
+    @Test
+    void keepsAnIncomingRequest() {
+        assertThat(decide(Context.root(), SpanKind.SERVER, Attributes.builder().put("url.path", "/api/orders").build()))
+                .isEqualTo(SamplingDecision.RECORD_AND_SAMPLE);
+    }
+
+    @Test
+    void dropsAHealthCheck() {
+        assertThat(decide(Context.root(), SpanKind.SERVER, Attributes.builder().put("url.path", "/health").build()))
+                .isEqualTo(SamplingDecision.DROP);
+    }
+
+    /** An event processor's batch: the root of a projection's work. */
+    @Test
+    void keepsARootThatIsNotACall() {
+        assertThat(decide(Context.root(), SpanKind.INTERNAL, Attributes.empty()))
+                .isEqualTo(SamplingDecision.RECORD_AND_SAMPLE);
+    }
+
+    @Test
+    void defersEverythingElseToTheWrappedSampler() {
+        Sampler dropsAll = new SliceTraceSampler(Sampler.alwaysOff());
+        assertThat(dropsAll.shouldSample(Context.root(), TRACE_ID, "root", SpanKind.SERVER,
+                Attributes.empty(), List.of()).getDecision()).isEqualTo(SamplingDecision.DROP);
+    }
+
+    private SamplingDecision decide(Context parent, SpanKind kind, Attributes attributes) {
+        return sampler.shouldSample(parent, TRACE_ID, "span", kind, attributes, List.of()).getDecision();
+    }
+
+    private static Context insideASlice() {
+        SpanContext parent = SpanContext.create(
+                TRACE_ID, "b7ad6b7169203331", TraceFlags.getSampled(), TraceState.getDefault());
+        return Context.root().with(Span.wrap(parent));
+    }
+}

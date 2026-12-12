@@ -1,0 +1,16 @@
+/*
+ * HTTP delivery. Javalin routes, request/response DTOs and the mapping between the wire
+ * contract and the domain's commands and queries.
+ *
+ * ARCHITECTURAL RULE: DTOs are separate types from domain commands, queries and events.
+ * The HTTP contract and the domain model are allowed to evolve at different speeds, and
+ * neither should be able to break the other by accident.
+ */
+dependencies {
+    api(project(":__APP__-core"))
+
+    implementation(libs.javalin)
+    implementation(libs.jackson.databind)
+
+    testImplementation(libs.jackson.databind)
+}
