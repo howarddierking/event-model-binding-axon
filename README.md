@@ -1,5 +1,7 @@
 # event-model-binding-axon
 
+[![CI](https://github.com/howarddierking/event-model-binding-axon/actions/workflows/ci.yml/badge.svg)](https://github.com/howarddierking/event-model-binding-axon/actions/workflows/ci.yml)
+
 A **binding** turns an event model, written in the
 [mermaid-event-model](https://github.com/howarddierking/mermaid-event-model) DSL, into a running
 application on one stack, and keeps the application in step as the model changes.
