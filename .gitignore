@@ -4,3 +4,6 @@
 
 # editor swap files
 *.swp
+
+# GoReleaser output
+/dist/

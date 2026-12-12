@@ -9,7 +9,9 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
+	"runtime/debug"
 
 	"github.com/howarddierking/event-model-binding-axon/internal/config"
 	"github.com/howarddierking/event-model-binding-axon/internal/conform"
@@ -17,7 +19,21 @@ import (
 	"github.com/howarddierking/event-model-cli/plugin"
 )
 
+// version is set by the release build (-ldflags "-X main.version=...").
+var version = ""
+
 func main() {
+	if len(os.Args) == 2 && (os.Args[1] == "version" || os.Args[1] == "--version") {
+		v := version
+		if v == "" {
+			v = "dev"
+			if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
+				v = info.Main.Version
+			}
+		}
+		fmt.Printf("emb-axon %s (protocol %d)\n", v, plugin.Version)
+		return
+	}
 	plugin.Serve(handle)
 }
 

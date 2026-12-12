@@ -19,7 +19,7 @@ This binding's stack is the one proved out by the hotel application (`blueprint-
 
 ## How it fits
 
-A binding is one half of the tooling. [event-model-cli](../event-model-cli) provides `emb`, which
+A binding is one half of the tooling. [event-model-cli](https://github.com/howarddierking/event-model-cli) provides `emb`, which
 reads the DSL, checks and diffs the model, and keeps the snapshot. This repository provides
 `emb-axon`, which emb runs to generate the Java the model fixes and to check a project's code
 against the model, plus the `build-from-model` skill and the docs it follows.
@@ -54,13 +54,26 @@ to get it, the same way as mermaid-event-model's authoring skills.
 
 ## Installing
 
+Download `emb` from [event-model-cli's releases](https://github.com/howarddierking/event-model-cli/releases)
+and `emb-axon` from [this repository's](https://github.com/howarddierking/event-model-binding-axon/releases),
+or build them:
+
 ```bash
-go install github.com/howarddierking/event-model-cli/cmd/emb@latest   # or from a checkout
-go install ./cmd/emb-axon                                              # from this checkout
+go install github.com/howarddierking/event-model-cli/cmd/emb@latest
+go install github.com/howarddierking/event-model-binding-axon/cmd/emb-axon@latest
 ```
 
-Both must be on `PATH`, or `emb-axon` in the project's `.emb/bin`. Until event-model-cli is
-published, this repository builds against a checkout of it beside this one (see `go.mod`).
+Both must be on `PATH`, or `emb-axon` in the project's `.emb/bin`. `emb version` and
+`emb-axon version` name the protocol each speaks; they must match.
+
+The skill comes from installing this repository as a Claude Code plugin.
+
+## Releasing
+
+Push a tag `vX.Y.Z`. The release workflow runs the tests, builds `emb-axon` for Linux, macOS and
+Windows on amd64 and arm64, and publishes the archives and their checksums as a GitHub release.
+Keep `version` in `.claude-plugin/plugin.json` the same as the tag, so the skill and the program
+it calls are released together.
 
 ## emb.yaml
 
@@ -131,6 +144,13 @@ testdata/hotel/     the hotel model, the binding's reference model
 
 ```bash
 go test ./...
+```
+
+`go.mod` requires a released event-model-cli. To work on both at once, use a Go workspace in
+the directory above both checkouts rather than editing `go.mod`:
+
+```bash
+go work init ./event-model-cli ./event-model-binding-axon
 ```
 
 The hotel model in `testdata/hotel` is a copy of the model the reference application was built
