@@ -3,7 +3,7 @@ package gen
 import (
 	"strings"
 
-	"github.com/howarddierking/event-model-binding-axon/internal/model"
+	"github.com/howarddierking/event-model-cli/model"
 )
 
 // event writes a domain event record.

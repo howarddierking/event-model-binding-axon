@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/howarddierking/event-model-binding-axon/internal/compile"
 	"github.com/howarddierking/event-model-binding-axon/internal/gen"
-	"github.com/howarddierking/event-model-binding-axon/internal/model"
+	"github.com/howarddierking/event-model-cli/compile"
+	"github.com/howarddierking/event-model-cli/model"
 )
 
 // A three-slice application: a command (register), a view (list_guests) and an automation
@@ -149,8 +149,10 @@ func newApp(t *testing.T, sources map[string]string) *app {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := gen.Write(a.opts.GeneratedDir, files); err != nil {
-		t.Fatal(err)
+	for rel, text := range files {
+		path := filepath.Join(a.opts.GeneratedDir, rel)
+		os.MkdirAll(filepath.Dir(path), 0o755)
+		os.WriteFile(path, []byte(text), 0o644)
 	}
 	for rel, text := range sources {
 		path := filepath.Join(dir, filepath.FromSlash(rel))

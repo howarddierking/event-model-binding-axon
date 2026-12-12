@@ -3,7 +3,7 @@ package gen
 import (
 	"sort"
 
-	"github.com/howarddierking/event-model-binding-axon/internal/model"
+	"github.com/howarddierking/event-model-cli/model"
 )
 
 // services writes one interface per outside service, gathering its calls from every slice's

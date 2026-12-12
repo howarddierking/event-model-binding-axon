@@ -1,13 +1,12 @@
 package gen
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/howarddierking/event-model-binding-axon/internal/compile"
-	"github.com/howarddierking/event-model-binding-axon/internal/model"
+	"github.com/howarddierking/event-model-cli/compile"
+	"github.com/howarddierking/event-model-cli/model"
 )
 
 func TestNames(t *testing.T) {
@@ -154,43 +153,5 @@ func TestACommandInNoSliceIsAnError(t *testing.T) {
 	m := &model.Model{Elements: []model.Element{{ID: "lonely", Kind: model.KindCommand, Label: "Lonely"}}}
 	if _, err := Generate(m, Options{Package: "p", Namespace: "n"}); err == nil || !strings.Contains(err.Error(), "command lonely") {
 		t.Errorf("err = %v", err)
-	}
-}
-
-func TestWriteReplacesOnlyItsOwnFiles(t *testing.T) {
-	dir := t.TempDir()
-	stale := filepath.Join(dir, "p", "Stale.java")
-	os.MkdirAll(filepath.Dir(stale), 0o755)
-	os.WriteFile(stale, []byte(Header+" earlier\n"), 0o644)
-
-	files := Generated{filepath.Join("p", "A.java"): Header + " now\nclass A {}\n"}
-	written, removed, err := Write(dir, files)
-	if err != nil || written != 1 || removed != 1 {
-		t.Fatalf("written %d, removed %d, err %v", written, removed, err)
-	}
-	if _, err := os.Stat(stale); !os.IsNotExist(err) {
-		t.Error("the stale generated file is still there")
-	}
-
-	// A second run with the same output touches nothing.
-	if written, removed, _ := Write(dir, files); written != 0 || removed != 0 {
-		t.Errorf("unchanged run wrote %d, removed %d", written, removed)
-	}
-
-	// A hand-written file in the generated root stops the run, and nothing is deleted.
-	mine := filepath.Join(dir, "p", "Mine.java")
-	os.WriteFile(mine, []byte("class Mine {}\n"), 0o644)
-	if _, _, err := Write(dir, Generated{}); err == nil || !strings.Contains(err.Error(), "emb didn't write it") {
-		t.Errorf("err = %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(dir, "p", "A.java")); err != nil {
-		t.Error("a refused run deleted a file")
-	}
-}
-
-func TestWriteIntoAMissingDirectory(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "not-yet")
-	if _, _, err := Write(dir, Generated{"A.java": Header + "\n"}); err != nil {
-		t.Fatal(err)
 	}
 }

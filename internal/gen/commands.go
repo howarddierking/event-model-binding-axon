@@ -3,7 +3,7 @@ package gen
 import (
 	"strings"
 
-	"github.com/howarddierking/event-model-binding-axon/internal/model"
+	"github.com/howarddierking/event-model-cli/model"
 )
 
 // command writes a command's record and, when it has a boundary, the key the boundary is

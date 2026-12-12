@@ -11,9 +11,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/howarddierking/event-model-binding-axon/internal/diag"
 	"github.com/howarddierking/event-model-binding-axon/internal/gen"
-	"github.com/howarddierking/event-model-binding-axon/internal/model"
+	"github.com/howarddierking/event-model-cli/diag"
+	"github.com/howarddierking/event-model-cli/model"
 )
 
 // Options says where the code is.

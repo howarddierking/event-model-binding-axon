@@ -2,12 +2,11 @@ package gen
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 
-	"github.com/howarddierking/event-model-binding-axon/internal/model"
+	"github.com/howarddierking/event-model-cli/model"
 )
 
 // Options is what generation needs besides the model.
@@ -161,79 +160,4 @@ func (g *generator) eventsTagged(field string) []string {
 		}
 	}
 	return out
-}
-
-// Write puts the generated files under dir, which emb owns. It deletes any generated file from
-// an earlier run that this run didn't produce, so a class removed from the model leaves no stale
-// copy behind. It refuses to overwrite or delete a file it didn't write: one without the Header
-// is someone's own code in the wrong place.
-func Write(dir string, files Generated) (written, removed int, err error) {
-	existing := map[string]bool{}
-	err = filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
-		if err != nil {
-			if os.IsNotExist(err) && path == dir {
-				return filepath.SkipDir
-			}
-			return err
-		}
-		if d.IsDir() || filepath.Ext(path) != ".java" {
-			return nil
-		}
-		rel, _ := filepath.Rel(dir, path)
-		existing[rel] = true
-		return nil
-	})
-	if err != nil {
-		return 0, 0, err
-	}
-
-	for rel := range existing {
-		ours, err := generatedByEmb(filepath.Join(dir, rel))
-		if err != nil {
-			return 0, 0, err
-		}
-		if !ours {
-			return 0, 0, fmt.Errorf("%s is in the generated source root but emb didn't write it; move it to the main source root", filepath.Join(dir, rel))
-		}
-	}
-
-	for rel := range existing {
-		if _, keep := files[rel]; !keep {
-			if err := os.Remove(filepath.Join(dir, rel)); err != nil {
-				return written, removed, err
-			}
-			removed++
-		}
-	}
-
-	paths := make([]string, 0, len(files))
-	for p := range files {
-		paths = append(paths, p)
-	}
-	sort.Strings(paths)
-	for _, rel := range paths {
-		path := filepath.Join(dir, rel)
-		if old, err := os.ReadFile(path); err == nil && string(old) == files[rel] {
-			continue // unchanged: leave the timestamp alone so the build doesn't recompile it
-		}
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			return written, removed, err
-		}
-		if err := os.WriteFile(path, []byte(files[rel]), 0o644); err != nil {
-			return written, removed, err
-		}
-		written++
-	}
-	return written, removed, nil
-}
-
-func generatedByEmb(path string) (bool, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return false, err
-	}
-	defer f.Close()
-	buf := make([]byte, len(Header))
-	n, _ := f.Read(buf)
-	return string(buf[:n]) == Header, nil
 }

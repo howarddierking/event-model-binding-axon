@@ -1,7 +1,7 @@
 package gen
 
 import (
-	"github.com/howarddierking/event-model-binding-axon/internal/model"
+	"github.com/howarddierking/event-model-cli/model"
 )
 
 // How a generated record treats missing values.

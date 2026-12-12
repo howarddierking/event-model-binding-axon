@@ -19,8 +19,11 @@ reports.
 ## Before you start
 
 1. **Find the application's root:** the directory with `emb.yaml`. Run every `emb` command there.
-2. **Check `emb` is installed:** `emb help`. If it isn't, tell the user to install it from the
-   binding repository (`go install ./cmd/emb` in a checkout of event-model-binding-axon) and stop.
+2. **Check the tools are installed, and the project uses this binding.** `emb.yaml` must say
+   `binding: axon`. Run `emb help`, and `emb check` once: it fails with "no emb-axon" when the
+   binding isn't installed. If either is missing, tell the user to install them and stop: `emb`
+   from event-model-cli (`go install ./cmd/emb`), and `emb-axon` from event-model-binding-axon
+   (`go install ./cmd/emb-axon`).
 3. **Read the application's binding docs before writing anything.** They are the recipe you
    follow, and they are specific to this application:
    - `docs/adding-a-slice.md`: the shape of a command slice and a read slice, file by file.
